@@ -75,6 +75,10 @@ func (app *App) newStaticHandler() http.Handler {
 	fileServer := http.FileServer(staticDir)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctxLogger := helpers.GetContextLoggerFromReq(r)
+		if app.brandedIndex != nil && (r.URL.Path == "/" || r.URL.Path == "/"+constants.IndexHTMLFileName) {
+			app.serveBrandedIndex(w)
+			return
+		}
 		if f, err := staticDir.Open(r.URL.Path); err == nil {
 			f.Close()
 			if r.URL.Path == "/" {
@@ -88,6 +92,10 @@ func (app *App) newStaticHandler() http.Handler {
 			return
 		}
 		ctxLogger.Debug("Static asset not found, serving index.html", slog.String("path", r.URL.Path))
+		if app.brandedIndex != nil {
+			app.serveBrandedIndex(w)
+			return
+		}
 		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
 		http.ServeFile(w, r, path.Join(app.config.StaticAssetsDir, constants.IndexHTMLFileName))
 	})
@@ -103,6 +111,7 @@ func (app *App) newCombinedMux(serviceMux *http.ServeMux, staticHandler http.Han
 	app.registerPublicHealthcheckRoute(mux)
 	app.registerPublicNIMRoutes(mux)
 	app.registerPublicOpenAPIRoutes(mux)
+	app.registerPublicBrandingRoute(mux)
 	mux.Handle("/", app.publicRoute(staticHandler))
 
 	// Authenticated routes (token required)

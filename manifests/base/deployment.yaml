@@ -220,6 +220,9 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: core-bff-tmp
+            - mountPath: /etc/dashboard-branding
+              name: dashboard-branding
+              readOnly: true
             - mountPath: /etc/tls/private
               name: proxy-tls
               readOnly: true
@@ -240,6 +243,7 @@ spec:
             - '--auth-token-header=x-forwarded-access-token'
             - '--auth-token-prefix='
             - '--port=8943'
+            - '--branding-dir=/etc/dashboard-branding'
             - '--cert-file=/etc/tls/private/tls.crt'
             - '--key-file=/etc/tls/private/tls.key'
             - '--bundle-paths=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem,/var/run/secrets/kubernetes.io/serviceaccount/ca.crt,/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt,/etc/pki/tls/certs/odh-ca-bundle.crt,/etc/pki/tls/certs/odh-trusted-ca-bundle.crt'
@@ -257,6 +261,10 @@ spec:
         - name: proxy-tls
           secret:
             secretName: dashboard-proxy-tls
+        - name: dashboard-branding
+          configMap:
+            name: dashboard-branding
+            optional: true
         - name: kube-rbac-proxy-config
           configMap:
             name: kube-rbac-proxy-config

@@ -199,6 +199,8 @@ type EnvConfig struct {
 	// MFRemotesConfig is the filesystem path to the module federation remotes config file.
 	MFRemotesConfig string
 
+	BrandingDir string
+
 	// DevUser is the username injected when DevMode is true and no upstream identity is present.
 	DevUser string
 
