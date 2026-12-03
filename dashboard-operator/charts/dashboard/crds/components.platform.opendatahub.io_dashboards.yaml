@@ -60,6 +60,89 @@ spec:
             description: DashboardSpec defines the desired state of the Dashboard
               module.
             properties:
+              branding:
+                description: |-
+                  Branding overrides product naming, logos, and favicon across the
+                  dashboard UI and MaaS Portal. Omitted values keep stock branding.
+                  PROOF OF CONCEPT for RHAISTRAT-3163.
+                properties:
+                  assets:
+                    description: |-
+                      Assets references a ConfigMap in the applications namespace containing
+                      logo and favicon blobs plus the keys to read from it.
+                    properties:
+                      configMapName:
+                        description: ConfigMapName is the ConfigMap object that stores
+                          the asset files.
+                        maxLength: 253
+                        minLength: 1
+                        pattern: ^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$
+                        type: string
+                      favicon:
+                        description: Favicon names the browser tab icon key.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png|ico)$
+                        type: string
+                      logoDark:
+                        description: LogoDark names the masthead image key for dark
+                          color schemes; copies LogoLight when unset.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png)$
+                        type: string
+                      logoLight:
+                        description: LogoLight names the masthead image key for light
+                          color schemes.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png)$
+                        type: string
+                      portalFavicon:
+                        description: |-
+                          PortalFavicon optionally supplies a portal-specific tab icon.
+                          Without it, the portal reuses Favicon.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png|ico)$
+                        type: string
+                      portalLogoDark:
+                        description: PortalLogoDark is the portal image for dark themes;
+                          defaults to PortalLogoLight.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png)$
+                        type: string
+                      portalLogoLight:
+                        description: |-
+                          PortalLogoLight optionally supplies a portal-specific light-theme logo.
+                          Without it, the portal reuses LogoLight and LogoDark.
+                        maxLength: 253
+                        pattern: ^[-._a-zA-Z0-9]+\.(svg|png)$
+                        type: string
+                    required:
+                    - configMapName
+                    type: object
+                    x-kubernetes-validations:
+                    - message: logoDark requires logoLight
+                      rule: '!has(self.logoDark) || has(self.logoLight)'
+                    - message: portalLogoDark requires portalLogoLight
+                      rule: '!has(self.portalLogoDark) || has(self.portalLogoLight)'
+                  portalName:
+                    description: PortalName is shown by the MaaS Portal; falls back
+                      to ProductName when empty.
+                    maxLength: 64
+                    pattern: ^[^<>]*$
+                    type: string
+                  productName:
+                    description: |-
+                      ProductName replaces the in-app product title and acts as the portal title
+                      when PortalName is absent.
+                    maxLength: 64
+                    minLength: 1
+                    pattern: ^[^<>]*$
+                    type: string
+                    x-kubernetes-validations:
+                    - message: productName must not be blank
+                      rule: self.trim().size() > 0
+                required:
+                - productName
+                type: object
               components:
                 additionalProperties:
                   description: |-
