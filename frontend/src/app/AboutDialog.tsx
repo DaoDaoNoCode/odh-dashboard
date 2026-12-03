@@ -3,7 +3,8 @@ import { AboutModal, Alert, Bullseye, Spinner, Content } from '@patternfly/react
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import type { DataScienceClusterComponentStatus } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponentMap } from '@odh-dashboard/plugin-core/areas';
-import { ODH_LOGO, ODH_LOGO_DARK, ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { getDashboardLogoSrc } from '#~/utilities/brandLogo';
 import { useUser, useClusterInfo } from '#~/redux/selectors';
 import { useAppContext } from '#~/app/AppContext';
 import useFetchDscStatus from '#~/concepts/areas/useFetchDscStatus';
@@ -83,9 +84,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
       className="odh-about-dialog"
       isOpen
       onClose={onClose}
-      brandImageSrc={`${window.location.origin}/images/${
-        theme !== 'dark' ? ODH_LOGO : ODH_LOGO_DARK
-      }`}
+      brandImageSrc={getDashboardLogoSrc(theme)}
       brandImageAlt={`${ODH_PRODUCT_NAME} logo`}
       productName={ODH_PRODUCT_NAME}
       aria-label={ODH_PRODUCT_NAME}
