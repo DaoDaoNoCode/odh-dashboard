@@ -309,6 +309,14 @@ func (r *DashboardReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		}
 		portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, nextStatuses, observabilityDetectionErr == nil)
 		portalRetryAfter = minNonZeroDuration(portalRetryAfter, observabilityRetryAfter)
+		// Branding runs here as well as on the Managed path, so a portal-only
+		// cluster gets its brand. It runs before teardown: the dashboard's
+		// generated ConfigMap carries part-of=dashboard and is removed by it.
+		if brandingErr := r.reconcileBranding(ctx, dashboard); brandingErr != nil {
+			logger.Error(brandingErr, "Failed to reconcile branding")
+			portalErr = errors.Join(portalErr, brandingErr)
+			portalRetryAfter = minNonZeroDuration(portalRetryAfter, maasPortalRetryInterval)
+		}
 
 		preserveObservability := maasPortalManaged && (observabilityDetectionErr != nil ||
 			(dashboard.Spec.Observability != nil && dashboard.Spec.Observability.Enabled))
@@ -789,6 +797,11 @@ func (r *DashboardReconciler) reconcileDeployment(
 		return ctrl.Result{}, fmt.Errorf("federation ConfigMap: %w", err)
 	}
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, nextStatuses, observabilityKnown)
+	if brandingErr := r.reconcileBranding(ctx, dashboard); brandingErr != nil {
+		logger.Error(brandingErr, "Failed to reconcile branding")
+		portalErr = errors.Join(portalErr, brandingErr)
+		portalRetryAfter = minNonZeroDuration(portalRetryAfter, maasPortalRetryInterval)
+	}
 
 	if err := r.patchDeploymentFederationHash(ctx, fedData); err != nil {
 		cm.MarkFalse(string(common.ConditionTypeProvisioningSucceeded),
