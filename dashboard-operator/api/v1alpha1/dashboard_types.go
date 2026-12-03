@@ -266,6 +266,89 @@ type DashboardSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^(|(localhost|[^/\s]*[.:][^/\s]*)/\S+)$`
 	ModelRegistryOCIBaseImage string `json:"modelRegistryOCIBaseImage,omitempty"`
+
+	// Branding overrides product naming, logos, and favicon across the
+	// dashboard UI and MaaS Portal. Omitted values keep stock branding.
+	// PROOF OF CONCEPT for RHAISTRAT-3163.
+	// +optional
+	Branding *BrandingSpec `json:"branding,omitempty"`
+}
+
+// BrandingSpec carries administrator-defined brand content. The operator
+// validates it and materializes separate generated ConfigMaps per UI surface.
+// +kubebuilder:object:generate=true
+type BrandingSpec struct {
+	// ProductName replaces the in-app product title and acts as the portal title
+	// when PortalName is absent.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[^<>]*$`
+	// +kubebuilder:validation:XValidation:rule="self.trim().size() > 0",message="productName must not be blank"
+	ProductName string `json:"productName"`
+
+	// PortalName is shown by the MaaS Portal; falls back to ProductName when empty.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[^<>]*$`
+	PortalName string `json:"portalName,omitempty"`
+
+	// Assets references a ConfigMap in the applications namespace containing
+	// logo and favicon blobs plus the keys to read from it.
+	// +optional
+	Assets *BrandingAssets `json:"assets,omitempty"`
+}
+
+// BrandingAssets selects the administrator's ConfigMap of brand imagery.
+// Entries may live in data (SVG) or binaryData (PNG, ICO, SVG). The map must
+// be labeled dashboard.opendatahub.io/branding-assets=true so the operator
+// reconciles on updates.
+// +kubebuilder:object:generate=true
+// +kubebuilder:validation:XValidation:rule="!has(self.logoDark) || has(self.logoLight)",message="logoDark requires logoLight"
+// +kubebuilder:validation:XValidation:rule="!has(self.portalLogoDark) || has(self.portalLogoLight)",message="portalLogoDark requires portalLogoLight"
+type BrandingAssets struct {
+	// ConfigMapName is the ConfigMap object that stores the asset files.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
+	ConfigMapName string `json:"configMapName"`
+
+	// LogoLight names the masthead image key for light color schemes.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png)$`
+	LogoLight string `json:"logoLight,omitempty"`
+
+	// LogoDark names the masthead image key for dark color schemes; copies LogoLight when unset.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png)$`
+	LogoDark string `json:"logoDark,omitempty"`
+
+	// PortalLogoLight optionally supplies a portal-specific light-theme logo.
+	// Without it, the portal reuses LogoLight and LogoDark.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png)$`
+	PortalLogoLight string `json:"portalLogoLight,omitempty"`
+
+	// PortalLogoDark is the portal image for dark themes; defaults to PortalLogoLight.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png)$`
+	PortalLogoDark string `json:"portalLogoDark,omitempty"`
+
+	// Favicon names the browser tab icon key.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png|ico)$`
+	Favicon string `json:"favicon,omitempty"`
+
+	// PortalFavicon optionally supplies a portal-specific tab icon.
+	// Without it, the portal reuses Favicon.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[-._a-zA-Z0-9]+\.(svg|png|ico)$`
+	PortalFavicon string `json:"portalFavicon,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
