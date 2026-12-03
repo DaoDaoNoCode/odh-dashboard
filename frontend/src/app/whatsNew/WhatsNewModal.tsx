@@ -26,6 +26,7 @@ import {
   useIsAreaAvailable,
 } from '@odh-dashboard/plugin-core/areas';
 import { isInvertedFeatureFlag, useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
+import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import { useAppContext } from '#~/app/AppContext';
 import { useUser } from '#~/redux/selectors';
 import {
@@ -528,7 +529,7 @@ const WhatsNewModalContent: React.FC = () => {
         onClose={() => handleDismiss('modal_close')}
       >
         <ModalHeader
-          title={`Welcome to OpenShift AI ${TOUR_VERSION}!`}
+          title={`Welcome to ${brandOr('OpenShift AI')} ${TOUR_VERSION}!`}
           labelId="whats-new-modal-title"
         />
         <ModalBody>
