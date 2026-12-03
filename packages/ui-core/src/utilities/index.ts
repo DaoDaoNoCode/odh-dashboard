@@ -1,4 +1,13 @@
 export { FAST_POLL_INTERVAL, ODH_PRODUCT_NAME, LABEL_SELECTOR_DASHBOARD_RESOURCE } from './const';
+export {
+  BRANDING_ELEMENT_ID,
+  PRODUCT_IDENTITY_NAME,
+  brandOr,
+  getBrandLogo,
+  getDisplayProductName,
+  readPageBranding,
+} from './branding';
+export type { PageBranding } from './branding';
 export { containsOnlySlashes, isS3PathValid } from './string';
 export {
   getInvertedFeatureFlagName,
