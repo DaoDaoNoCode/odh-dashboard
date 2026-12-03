@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
@@ -38,8 +40,14 @@ func (l odhDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha
 	if err != nil {
 		return dashboardReconcileResult{}, errors.Join(err, uploadConfigErr)
 	}
-	result, err := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, 0, l.availabilityTarget())
-	return dashboardReconcileResult{Result: result, CanAcknowledgeGeneration: err == nil}, err
+	var brandingRetryAfter time.Duration
+	brandingErr := r.reconcileBranding(ctx, dashboard)
+	if brandingErr != nil {
+		log.FromContext(ctx).Error(brandingErr, "Failed to reconcile branding")
+		brandingRetryAfter = maasPortalRetryInterval
+	}
+	result, err := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, brandingRetryAfter, l.availabilityTarget())
+	return dashboardReconcileResult{Result: result, CanAcknowledgeGeneration: err == nil && brandingErr == nil}, err
 }
 
 func (l odhDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1.Dashboard, previousStatus *v1alpha1.DashboardStatus, cm *conditions.Manager) (dashboardRemovalResult, error) {
