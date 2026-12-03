@@ -198,6 +198,28 @@ export const proxyService =
       },
     });
 
+/** The address registerProxy sends a module's service traffic to (a local port in dev mode). */
+export const getServiceUpstream = ({
+  tls,
+  service,
+  local,
+}: {
+  tls?: boolean;
+  service: { name: string; namespace: string; port: number | string };
+  local?: { host?: string; port?: number | string };
+}): string => {
+  const scheme = tls !== false ? 'https' : 'http';
+  return DEV_MODE
+    ? `${scheme}://${local?.host || 'localhost'}:${local?.port ?? service.port}`
+    : `${scheme}://${service.name}.${service.namespace}.svc.cluster.local:${service.port}`;
+};
+
+export type ProxyUndiciOptions = {
+  headersTimeout?: number;
+  bodyTimeout?: number;
+  connect?: { servername?: string; timeout?: number };
+};
+
 export const registerProxy = async (
   fastify: KubeFastifyInstance,
   {
@@ -211,6 +233,9 @@ export const registerProxy = async (
     onResponse,
     rewriteHeaders,
     headers,
+    httpMethods,
+    upstream: upstreamOverride,
+    undici: undiciOverride,
   }: {
     prefix: string;
     rewritePrefix?: string;
@@ -229,19 +254,28 @@ export const registerProxy = async (
     onResponse?: FastifyHttpProxyOptions['replyOptions']['onResponse'];
     rewriteHeaders?: FastifyHttpProxyOptions['replyOptions']['rewriteHeaders'];
     headers?: Record<string, string>;
+    httpMethods?: string[];
+    upstream?: string;
+    undici?: ProxyUndiciOptions;
   },
 ): Promise<void> => {
   const useTls = tls !== false;
-  const scheme = useTls ? 'https' : 'http';
-  const upstream = DEV_MODE
-    ? `${scheme}://${local?.host || 'localhost'}:${local?.port ?? service.port}`
-    : `${scheme}://${service.name}.${service.namespace}.svc.cluster.local:${service.port}`;
+  const upstream = upstreamOverride ?? getServiceUpstream({ tls, service, local });
+  const tlsOptions = useTls ? getUndiciTLSOptions() : undefined;
+  const undici = undiciOverride
+    ? {
+        ...tlsOptions,
+        ...undiciOverride,
+        connect: { ...tlsOptions?.connect, ...undiciOverride.connect },
+      }
+    : tlsOptions;
   fastify.log.info(`Proxy setup for: ${prefix} -> ${upstream}, rewritePrefix: ${rewritePrefix}`);
   return fastify.register(httpProxy, {
     prefix,
     rewritePrefix: rewritePrefix ?? '',
     upstream,
-    undici: useTls ? getUndiciTLSOptions() : undefined,
+    ...(httpMethods ? { httpMethods } : {}),
+    undici,
     replyOptions: {
       getUpstream: () => upstream,
       onError,
