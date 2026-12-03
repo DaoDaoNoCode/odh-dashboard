@@ -1,0 +1,103 @@
+package branding
+
+import (
+	"encoding/json"
+	"html"
+	"regexp"
+	"strings"
+)
+
+// The UI pulls branding from a script tag typed as application/json; PageElementID is the DOM id on that tag.
+const PageElementID = "branding-json"
+
+// PageBranding matches what front ends parse out of the document. Asset URLs are prefixed with the public base so
+// installs and deep paths such as /maas-portal/ keep working for static resources.
+type PageBranding struct {
+	// AppName is the human-readable product name in chrome and headers.
+	AppName   string `json:"appName"`
+	LogoLight string `json:"logoLight,omitempty"`
+	LogoDark  string `json:"logoDark,omitempty"`
+}
+
+var (
+	titlePattern   = regexp.MustCompile(`(?is)<title>.*?</title>`)
+	faviconPattern = regexp.MustCompile(`(?i)<link\b[^>]*\brel=["']?(?:shortcut )?icon["']?[^>]*>`)
+	hrefPattern    = regexp.MustCompile(`(?i)\bhref=("[^"]*"|'[^']*'|[^\s>]+)`)
+)
+
+// PublicPath derives the UI mount prefix from the favicon link href (e.g. "/" or "/maas-portal/"), aligned with
+// how shipped HTML wires up static assets.
+func PublicPath(page []byte) string {
+	link := faviconPattern.Find(page)
+	if link == nil {
+		return "/"
+	}
+	m := hrefPattern.FindSubmatch(link)
+	if m == nil {
+		return "/"
+	}
+	href := strings.Trim(string(m[1]), `"'`)
+	if i := strings.LastIndex(href, "/"); i >= 0 && strings.HasPrefix(href, "/") {
+		return href[:i+1]
+	}
+	return "/"
+}
+
+// AssetURL returns the client-facing path for a hashed branding file.
+func AssetURL(publicPath string, a *Asset) string {
+	if a == nil {
+		return ""
+	}
+	return publicPath + URLPathSegment + "/" + a.Hash + "/" + a.Name
+}
+
+// PageData projects Brand into the JSON blob written for publicPath.
+func (b *Brand) PageData(publicPath string) PageBranding {
+	return PageBranding{
+		AppName:   b.Name,
+		LogoLight: AssetURL(publicPath, b.LogoLight),
+		LogoDark:  AssetURL(publicPath, b.LogoDark),
+	}
+}
+
+// escapeJSONForScript avoids breaking out of the script via </script> by encoding risky runes as \u00XX; same idea as the Node backend.
+func escapeJSONForScript(s string) string {
+	const u = `\` + "u00"
+	return strings.NewReplacer("<", u+"3c", ">", u+"3e", "&", u+"26").Replace(s)
+}
+
+// RenderIndex merges branding into index HTML: swap or add <title> and favicon <link>, then splice the
+// branding-json script right after <title> so the head exposes it before bundles run.
+// A nil b returns the page unchanged.
+func RenderIndex(page []byte, b *Brand) ([]byte, error) {
+	if b == nil {
+		return page, nil
+	}
+	publicPath := PublicPath(page)
+	data, err := json.Marshal(b.PageData(publicPath))
+	if err != nil {
+		return nil, err
+	}
+	out := string(page)
+
+	titleTag := "<title>" + html.EscapeString(b.Name) + "</title>"
+	if titlePattern.MatchString(out) {
+		out = titlePattern.ReplaceAllLiteralString(out, titleTag)
+	} else {
+		out = strings.Replace(out, "</head>", titleTag+"</head>", 1)
+	}
+
+	if b.Favicon != nil {
+		iconTag := `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Favicon)) + `">`
+		if faviconPattern.MatchString(out) {
+			out = faviconPattern.ReplaceAllLiteralString(out, iconTag)
+		} else {
+			out = strings.Replace(out, titleTag, titleTag+iconTag, 1)
+		}
+	}
+
+	script := `<script id="` + PageElementID + `" type="application/json">` +
+		escapeJSONForScript(string(data)) + `</script>`
+	out = strings.Replace(out, titleTag, titleTag+script, 1)
+	return []byte(out), nil
+}

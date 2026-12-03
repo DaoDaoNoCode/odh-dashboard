@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/integrations/bffclient"
@@ -65,6 +66,8 @@ type App struct {
 	devFallbackToken string
 	// probeSemaphore limits concurrent connection test probes
 	probeSemaphore chan struct{}
+	brand          *branding.Brand
+	brandedIndex   []byte
 }
 
 type k8sSetupResult struct {
@@ -166,6 +169,10 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if err := app.initModuleProxies(); err != nil {
 		_ = app.Shutdown()
 		return nil, fmt.Errorf("failed to initialize module proxies: %w", err)
+	}
+
+	if err := app.initBranding(); err != nil {
+		return nil, err
 	}
 
 	return app, nil

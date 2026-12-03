@@ -187,6 +187,9 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.MFRemotesConfig, "mf-remotes-config",
 		getEnvAsString("MF_REMOTES_CONFIG", ""),
 		"Path to module federation remotes config file")
+	fs.StringVar(&cfg.BrandingDir, "branding-dir",
+		getEnvAsString("BRANDING_DIR", ""),
+		"Directory holding branding.json and the brand files (RHAISTRAT-3163 POC)")
 	fs.StringVar(&cfg.DevUser, "dev-user",
 		getEnvAsString("DEV_USER", "developer"),
 		"Username for dev-mode identity fallback")
