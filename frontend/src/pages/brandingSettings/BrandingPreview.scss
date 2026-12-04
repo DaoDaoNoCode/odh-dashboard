@@ -1,0 +1,18 @@
+// Both light and dark mastheads render in the preview regardless of the theme applied to the surrounding page.
+// Page theme drives semantic tokens elsewhere; here each masthead block needs explicit PatternFly masthead tokens
+// for that variant—secondary-default background plus default text.
+.odh-branding-preview__masthead.pf-v6-c-card {
+  --odh-branding-preview--BackgroundColor: var(--pf-t--color--gray--10);
+  --odh-branding-preview--Color: var(--pf-t--color--gray--95);
+  --pf-v6-c-card--BackgroundColor: var(--odh-branding-preview--BackgroundColor);
+  // Card title and Content text otherwise follow the page theme; lock them to the preview colours.
+  --pf-v6-c-card__title-text--Color: var(--odh-branding-preview--Color);
+  --pf-v6-c-content--Color: var(--odh-branding-preview--Color);
+
+  color: var(--odh-branding-preview--Color);
+
+  &.m-dark {
+    --odh-branding-preview--BackgroundColor: var(--pf-t--color--gray--95);
+    --odh-branding-preview--Color: var(--pf-t--color--white);
+  }
+}
