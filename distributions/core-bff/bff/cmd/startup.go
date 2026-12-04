@@ -190,6 +190,9 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.BrandingDir, "branding-dir",
 		getEnvAsString("BRANDING_DIR", ""),
 		"Directory holding branding.json and the brand files (RHAISTRAT-3163 POC)")
+	fs.BoolVar(&cfg.EnableBrandingAdminAPI, "enable-branding-admin-api",
+		envBool("enable-branding-admin-api", "ENABLE_BRANDING_ADMIN_API"),
+		"Serve the admin branding settings API on OpenShift (RHAISTRAT-3163 POC, default false)")
 	fs.StringVar(&cfg.DevUser, "dev-user",
 		getEnvAsString("DEV_USER", "developer"),
 		"Username for dev-mode identity fallback")
@@ -241,7 +244,7 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	if devClientPortErr != nil && !setOnCLI["dev-mode-client-port"] {
 		return sc, devClientPortErr
 	}
-	for _, name := range []string{"dev-mode", "mock-k8s-client", "mock-http-client", "mock-bff-clients", "insecure-skip-verify"} {
+	for _, name := range []string{"dev-mode", "mock-k8s-client", "mock-http-client", "mock-bff-clients", "insecure-skip-verify", "enable-branding-admin-api"} {
 		if err := envBoolErrs[name]; err != nil && !setOnCLI[name] {
 			return sc, err
 		}

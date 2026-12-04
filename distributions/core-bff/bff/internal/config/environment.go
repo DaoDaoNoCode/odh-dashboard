@@ -201,6 +201,10 @@ type EnvConfig struct {
 
 	BrandingDir string
 
+	// EnableBrandingAdminAPI registers the admin branding settings API (/api/v1/branding) on
+	// OpenShift. Off by default. RHAISTRAT-3163 POC.
+	EnableBrandingAdminAPI bool
+
 	// DevUser is the username injected when DevMode is true and no upstream identity is present.
 	DevUser string
 
