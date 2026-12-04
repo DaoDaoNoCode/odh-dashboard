@@ -1,5 +1,3 @@
-import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
-
 export const PIPELINE_IMPORT_ARGO_ERROR_TEXT =
   'The selected pipeline was created using the Kubeflow v1 SDK, which is not supported by this UI. Select a pipeline that was created or recompiled using the Kubeflow v2 SDK.';
 
@@ -14,9 +12,8 @@ export const PIPELINE_CREATE_RUN_TOOLTIP_ARGO_ERROR =
 export const NAME_CHARACTER_LIMIT = 255;
 export const DESCRIPTION_CHARACTER_LIMIT = 255;
 
-export const PIPELINE_IMPORT_V1_ERROR_TEXT = `Pipelines 1.0 are no longer supported by ${brandOr(
-  'OpenShift AI',
-)}. To import this pipeline, you must update and recompile it. To learn more, view the Migrating pipelines from Pipelines 1.0 to 2.0 documentation.`;
+export const PIPELINE_IMPORT_V1_ERROR_TEXT =
+  'Pipelines 1.0 are no longer supported. To import this pipeline, you must update and recompile it. To learn more, view the Migrating pipelines from Pipelines 1.0 to 2.0 documentation.';
 export const MAX_SIZE_AS_MB = 1;
 export const MAX_SIZE = MAX_SIZE_AS_MB * 1024 * 1024;
 

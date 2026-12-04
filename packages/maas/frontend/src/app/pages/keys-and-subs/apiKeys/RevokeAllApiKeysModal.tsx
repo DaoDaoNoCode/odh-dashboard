@@ -14,7 +14,6 @@ import {
 } from '@patternfly/react-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { bulkRevokeApiKeys } from '~/app/api/api-keys';
 import useUser from '~/app/hooks/useUser';
@@ -93,8 +92,8 @@ const RevokeAllApiKeysModal: React.FC<RevokeAllApiKeysModalProps> = ({ onClose, 
         <Stack hasGutter>
           <StackItem>
             All of your API keys will be revoked, and any applications or services currently using
-            them will lose access. The keys will remain visible from within{' '}
-            {brandOr('OpenShift AI')}, but can no longer be used for authentication.
+            them will lose access. The keys will still be listed, but can no longer be used for
+            authentication.
           </StackItem>
 
           <StackItem>

@@ -1,5 +1,4 @@
 import React from 'react';
-import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import {
   Alert,
   FormGroup,
@@ -69,9 +68,7 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
           <FormGroup label="Users" data-testid="model-users" fieldId="model-users">
             <FormHelperText className="pf-v6-u-mb-md">
               <HelperText>
-                <HelperTextItem>
-                  Select which users can discover this endpoint within {brandOr('OpenShift AI')}.
-                </HelperTextItem>
+                <HelperTextItem>Select which users can discover this endpoint.</HelperTextItem>
               </HelperText>
             </FormHelperText>
             <GenericFieldRenderer

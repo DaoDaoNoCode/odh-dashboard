@@ -23,7 +23,6 @@ import { SearchIcon } from '@patternfly/react-icons';
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
-import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { searchApiKeysForCurrentHost, bulkRevokeApiKeys } from '~/app/api/api-keys';
 import { useNotification } from '~/app/hooks/useNotification';
@@ -152,9 +151,8 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
         <Stack hasGutter>
           <StackItem>
             Type a username to view a user’s API keys. The user’s API keys will be revoked, and any
-            applications or services currently using them will lose access. The keys will remain
-            visible from within {brandOr('OpenShift AI')}, but can no longer be used for
-            authentication.
+            applications or services currently using them will lose access. The keys will still be
+            listed, but can no longer be used for authentication.
           </StackItem>
 
           <StackItem>

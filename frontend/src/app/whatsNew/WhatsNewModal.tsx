@@ -529,6 +529,7 @@ const WhatsNewModalContent: React.FC = () => {
         onClose={() => handleDismiss('modal_close')}
       >
         <ModalHeader
+          // eslint-disable-next-line no-restricted-syntax -- fallback retains upstream unbranded copy until branding overrides the title
           title={`Welcome to ${brandOr('OpenShift AI')} ${TOUR_VERSION}!`}
           labelId="whats-new-modal-title"
         />

@@ -13,7 +13,6 @@ import {
 import { useLocation } from 'react-router';
 import { ZodErrorHelperText } from '@odh-dashboard/ui-core/components/ZodErrorFormHelperText';
 import { ValidationContext } from '@odh-dashboard/ui-core/utilities/useValidation';
-import { PRODUCT_IDENTITY_NAME } from '@odh-dashboard/ui-core/utilities/branding';
 import { OutputModelFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
 import {
   FineTunePageSections,
@@ -76,11 +75,7 @@ const FineTunedModelSection: React.FC<FineTunedModelSectionProps> = ({
           data.addToRegistryEnabled && (
             <Stack hasGutter>
               <StackItem>
-                <Alert
-                  title={`${PRODUCT_IDENTITY_NAME}'s model registry is a technology preview.`}
-                  isInline
-                  variant="info"
-                />
+                <Alert title="Model registry is a technology preview." isInline variant="info" />
               </StackItem>
               <StackItem>
                 <FormGroup label="Model name" fieldId={`${FIELD_ID_PREFIX}-name`}>

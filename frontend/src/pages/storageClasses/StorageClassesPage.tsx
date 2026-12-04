@@ -9,7 +9,6 @@ import {
 } from '@patternfly/react-core';
 import { ApplicationsPage, WhosMyAdministrator } from '@odh-dashboard/ui-core';
 import TitleWithIcon from '@odh-dashboard/ui-core/design/TitleWithIcon';
-import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import { ProjectObjectType, typedEmptyImage } from '#~/concepts/design/utils';
 
 import useStorageClasses from '#~/concepts/k8s/useStorageClasses';
@@ -57,8 +56,8 @@ const StorageClassesPageInternal: React.FC<StorageClassesPageInternalProps> = ({
             />
 
             <EmptyStateBody>
-              At least one OpenShift storage class is required to use {brandOr('OpenShift AI')}.
-              Configure a storage class in OpenShift, or request that your admin configure one.
+              At least one storage class is required. Configure a storage class in OpenShift, or
+              request that your admin configure one.
             </EmptyStateBody>
             <EmptyStateFooter>
               <WhosMyAdministrator />

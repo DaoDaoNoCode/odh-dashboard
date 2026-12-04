@@ -406,6 +406,7 @@ const extensions: RouteExtension[] = [
   {
     type: 'app.route',
     flags: {
+      // eslint-disable-next-line no-restricted-syntax -- plugin flag name, not shown to users
       required: [SupportedArea.COMMUNITY_PLUGINS_SETTINGS, ADMIN_USER, 'RHOAI'],
     },
     properties: {
