@@ -200,15 +200,15 @@ func addConfigMapWatches(mgr ctrl.Manager, controllerBuilder *builder.Builder, r
 		&corev1.ConfigMap{},
 		handler.TypedEnqueueRequestForOwner[*corev1.ConfigMap](mgr.GetScheme(), mgr.GetRESTMapper(), &v1alpha1.Dashboard{}, handler.OnlyControllerOwner()),
 	))
-	// RHAISTRAT-3163 POC: the administrator's brand files are a ConfigMap that
-	// must carry the branding-assets label, so a change to it re-renders the brand.
-	brandingAssetsCache, err := newSelectedConfigMapCache(mgr, r.ApplicationsNamespace,
-		k8slabels.SelectorFromSet(k8slabels.Set{brandingAssetsLabel: "true"}), nil)
+	// RHAISTRAT-3163 POC: admin branding lives in the sole ConfigMap
+	// dashboard-branding-settings; edits there force the brand to be re-rendered.
+	brandingSettingsCache, err := newSelectedConfigMapCache(mgr, r.ApplicationsNamespace, nil,
+		fields.OneTermEqualSelector("metadata.name", brandingSettingsConfigMapName))
 	if err != nil {
-		return fmt.Errorf("creating branding assets ConfigMap cache: %w", err)
+		return fmt.Errorf("creating branding settings ConfigMap cache: %w", err)
 	}
 	controllerBuilder.WatchesRawSource(source.Kind(
-		brandingAssetsCache,
+		brandingSettingsCache,
 		&corev1.ConfigMap{},
 		handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, _ *corev1.ConfigMap) []reconcile.Request {
 			return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}}}

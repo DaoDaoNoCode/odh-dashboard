@@ -1,14 +1,15 @@
 package controller
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func brandingReason(t *testing.T, err error) string {
@@ -72,9 +73,208 @@ func TestHashBrandingIsStableAndContentSensitive(t *testing.T) {
 	assert.NotEqual(t, hashBranding(a), hashBranding(b))
 }
 
-func TestBrandingSettingsReadsSpec(t *testing.T) {
-	d := &v1alpha1.Dashboard{}
-	assert.Nil(t, brandingSettings(d))
-	d.Spec.Branding = &v1alpha1.BrandingSpec{ProductName: "Acme"}
-	assert.Same(t, d.Spec.Branding, brandingSettings(d))
+const testBrandingSVG = `<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>`
+
+func settingsConfigMap(data map[string]string, binaryData map[string][]byte) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: brandingSettingsConfigMapName, Namespace: "apps"},
+		Data:       data,
+		BinaryData: binaryData,
+	}
+}
+
+// testPNG builds a byte slice of length size that still satisfies PNG validation.
+func testPNG(size int) []byte {
+	return append(bytes.Clone(pngMagic), make([]byte, size-len(pngMagic))...)
+}
+
+func TestParseBrandingSettingsMapsEverySlot(t *testing.T) {
+	png := testPNG(16)
+	ico := []byte{0, 0, 1, 0, 1}
+	cm := settingsConfigMap(map[string]string{
+		"productName":           "Acme AI Cloud",
+		"portalName":            "Acme Model Portal",
+		"aboutText":             "Accepted and ignored until it is used.",
+		"logo-dark.svg":         "dark",
+		"favicon.svg":           "favicon",
+		"portal-logo-light.svg": "portal light",
+		"portal-logo-dark.svg":  "portal dark",
+	}, map[string][]byte{
+		"logo-light.png":     png,
+		"portal-favicon.ico": ico,
+	})
+
+	got, err := parseBrandingSettings(cm)
+	require.NoError(t, err)
+	assert.Equal(t, "Acme AI Cloud", got.productName)
+	assert.Equal(t, "Acme Model Portal", got.portalName)
+	assert.Equal(t, map[string]brandingSourceFile{
+		"logoLight":       {key: "logo-light.png", body: png},
+		"logoDark":        {key: "logo-dark.svg", body: []byte("dark")},
+		"favicon":         {key: "favicon.svg", body: []byte("favicon")},
+		"portalLogoLight": {key: "portal-logo-light.svg", body: []byte("portal light")},
+		"portalLogoDark":  {key: "portal-logo-dark.svg", body: []byte("portal dark")},
+		"portalFavicon":   {key: "portal-favicon.ico", body: ico},
+	}, got.files)
+}
+
+func TestParseBrandingSettingsNamesOnly(t *testing.T) {
+	got, err := parseBrandingSettings(settingsConfigMap(map[string]string{"productName": "Acme", "aboutText": "x"}, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "Acme", got.productName)
+	assert.Empty(t, got.portalName, "portalName is optional")
+	assert.Empty(t, got.files)
+}
+
+func TestParseBrandingSettingsRefuses(t *testing.T) {
+	cases := map[string]struct {
+		data        map[string]string
+		binaryData  map[string][]byte
+		reason      string
+		msgContains string
+	}{
+		"unknown keys, all named in order": {
+			data:        map[string]string{"productName": "Acme", "logo.svg": "x", "Logo-Light.svg": "x"},
+			binaryData:  map[string][]byte{"banner.png": {1}},
+			reason:      reasonBrandingUnknownKey,
+			msgContains: `unknown key(s) "Logo-Light.svg", "banner.png", "logo.svg"`,
+		},
+		"unsupported extension": {
+			data:        map[string]string{"productName": "Acme", "logo-light.gif": "x"},
+			reason:      reasonBrandingUnknownKey,
+			msgContains: `"logo-light.gif"`,
+		},
+		"ico for a logo": {
+			data:        map[string]string{"productName": "Acme", "portal-logo-dark.ico": "x"},
+			reason:      reasonBrandingUnknownKey,
+			msgContains: `"portal-logo-dark.ico"`,
+		},
+		"two files for one slot": {
+			data:        map[string]string{"productName": "Acme", "logo-light.svg": "x"},
+			binaryData:  map[string][]byte{"logo-light.png": {1}},
+			reason:      reasonBrandingConflictingKeys,
+			msgContains: `"logo-light.png" and "logo-light.svg"`,
+		},
+		"three favicons": {
+			data:        map[string]string{"productName": "Acme", "favicon.svg": "x", "favicon.png": "x", "favicon.ico": "x"},
+			reason:      reasonBrandingConflictingKeys,
+			msgContains: `"favicon.ico" and "favicon.png", "favicon.ico" and "favicon.svg"`,
+		},
+		"missing productName": {
+			data:        map[string]string{"portalName": "Acme Portal"},
+			reason:      reasonBrandingInvalidName,
+			msgContains: "has no productName",
+		},
+		"empty ConfigMap": {
+			reason:      reasonBrandingInvalidName,
+			msgContains: "has no productName",
+		},
+		"productName in binaryData": {
+			binaryData:  map[string][]byte{"productName": []byte("Acme")},
+			reason:      reasonBrandingInvalidName,
+			msgContains: "productName must be in data",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseBrandingSettings(settingsConfigMap(c.data, c.binaryData))
+			assert.Nil(t, got)
+			assert.Equal(t, c.reason, brandingReason(t, err))
+			assert.Contains(t, err.Error(), c.msgContains)
+		})
+	}
+}
+
+func TestRenderBrandingPortalFallback(t *testing.T) {
+	light := brandingSourceFile{key: "logo-light.svg", body: []byte(testBrandingSVG)}
+	dark := brandingSourceFile{key: "logo-dark.png", body: testPNG(32)}
+	favicon := brandingSourceFile{key: "favicon.svg", body: []byte(testBrandingSVG)}
+
+	t.Run("no portal entries: the portal shows the product brand", func(t *testing.T) {
+		got, err := renderBranding(&brandingSource{productName: "Acme", portalName: "  ", files: map[string]brandingSourceFile{
+			"logoLight": light, "logoDark": dark, "favicon": favicon,
+		}})
+		require.NoError(t, err)
+		assert.Equal(t, got.dashboard.data, got.portal.data)
+		assert.Equal(t, got.dashboard.binaryData, got.portal.binaryData)
+		assert.JSONEq(t, `{"name":"Acme","logos":{"light":"logo-light.svg","dark":"logo-dark.png"},"favicon":"favicon.svg"}`,
+			got.portal.data[brandingContractKey])
+	})
+
+	t.Run("a portal logo replaces the whole product pair", func(t *testing.T) {
+		portalLight := brandingSourceFile{key: "portal-logo-light.png", body: testPNG(64)}
+		got, err := renderBranding(&brandingSource{productName: "Acme", portalName: "Acme Portal", files: map[string]brandingSourceFile{
+			"logoLight": light, "logoDark": dark, "favicon": favicon, "portalLogoLight": portalLight,
+		}})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"name":"Acme Portal","logos":{"light":"logo-light.png"},"favicon":"favicon.svg"}`,
+			got.portal.data[brandingContractKey])
+		assert.Equal(t, portalLight.body, got.portal.binaryData["logo-light.png"])
+		assert.NotEqual(t, got.dashboard.hash, got.portal.hash)
+	})
+}
+
+func TestRenderBrandingRefuses(t *testing.T) {
+	svg := []byte(testBrandingSVG)
+	cases := map[string]struct {
+		settings *brandingSource
+		reason   string
+	}{
+		"blank productName": {
+			settings: &brandingSource{productName: "   "},
+			reason:   reasonBrandingInvalidName,
+		},
+		"markup in portalName": {
+			settings: &brandingSource{productName: "Acme", portalName: "<b>Portal</b>"},
+			reason:   reasonBrandingInvalidName,
+		},
+		"dark logo without light logo": {
+			settings: &brandingSource{productName: "Acme", files: map[string]brandingSourceFile{"logoDark": {key: "logo-dark.svg", body: svg}}},
+			reason:   reasonBrandingAssetMissing,
+		},
+		"portal dark logo without portal light logo": {
+			settings: &brandingSource{productName: "Acme", files: map[string]brandingSourceFile{
+				"logoLight":      {key: "logo-light.svg", body: svg},
+				"portalLogoDark": {key: "portal-logo-dark.svg", body: svg},
+			}},
+			reason: reasonBrandingAssetMissing,
+		},
+		"file one byte over the per-file limit": {
+			settings: &brandingSource{productName: "Acme", files: map[string]brandingSourceFile{
+				"logoLight": {key: "logo-light.png", body: testPNG(brandingMaxAssetBytes + 1)},
+			}},
+			reason: reasonBrandingAssetInvalid,
+		},
+		"empty file": {
+			settings: &brandingSource{productName: "Acme", files: map[string]brandingSourceFile{"favicon": {key: "favicon.svg"}}},
+			reason:   reasonBrandingAssetInvalid,
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got, err := renderBranding(c.settings)
+			assert.Nil(t, got)
+			assert.Equal(t, c.reason, brandingReason(t, err))
+		})
+	}
+}
+
+// Filling each of the six slots to its file-size maximum yields 768 KiB total, which stays under
+// the 800 KiB bundle limit; the tighter constraint is therefore per-file, not aggregate.
+func TestRenderBrandingAcceptsEverySlotAtTheFileLimit(t *testing.T) {
+	files := map[string]brandingSourceFile{}
+	for _, slot := range brandingSlots {
+		files[slot.field] = brandingSourceFile{key: slot.base + ".png", body: testPNG(brandingMaxAssetBytes)}
+	}
+	require.Less(t, len(brandingSlots)*brandingMaxAssetBytes, brandingMaxTotalBytes)
+	got, err := renderBranding(&brandingSource{productName: "Acme", files: files})
+	require.NoError(t, err)
+	assert.Len(t, got.dashboard.binaryData, 3)
+	assert.Len(t, got.portal.binaryData, 3)
+}
+
+func TestTruncateRunes(t *testing.T) {
+	assert.Equal(t, "short", truncateRunes("short", 10))
+	assert.Equal(t, "Acmé", truncateRunes("Acmé AI", 4), "counts characters, not bytes")
+	assert.Len(t, []rune(truncateRunes(strings.Repeat("x", 2000), brandingStatusMessageMaxLength)), brandingStatusMessageMaxLength)
 }
