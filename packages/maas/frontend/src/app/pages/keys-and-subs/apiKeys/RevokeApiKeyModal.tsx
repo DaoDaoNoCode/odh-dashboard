@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Stack, StackItem } from '@patternfly/react-core';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
+import { brandOr } from '@odh-dashboard/ui-core/utilities/branding';
 import { errorCategory } from '@odh-dashboard/internal/concepts/analyticsTracking/errorTrackingUtils';
 import { APIKey } from '~/app/types/api-key';
 import DeleteModal from '~/app/shared/DeleteModal';
@@ -84,7 +85,7 @@ const RevokeApiKeyModal: React.FC<RevokeApiKeyModalProps> = ({
         <StackItem>
           The <strong>{apiKey.name}</strong> API key will be revoked, and any applications or
           services currently using the key will lose access. The key will remain visible from within
-          OpenShift AI, but can no longer be used for authentication.
+          {brandOr('OpenShift AI')}, but can no longer be used for authentication.
         </StackItem>
       </Stack>
     </DeleteModal>
