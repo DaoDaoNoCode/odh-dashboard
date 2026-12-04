@@ -125,6 +125,7 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", constants.XContentTypeOptionsNoSniff)
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlImmutable)
 	w.Header().Set("Content-Security-Policy", brandAssetCSP)
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Length", fmt.Sprint(len(asset.Data)))
 	if r.Method == http.MethodHead {
 		return

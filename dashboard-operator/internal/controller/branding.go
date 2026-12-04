@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -42,8 +41,10 @@ const (
 	conditionBrandingApplied        = "BrandingApplied"
 	brandingContractKey             = "branding.json"
 	brandingMaxNameLength           = 64
-	// With this limit, each emitted ConfigMap holds at most three asset files and remains comfortably below the 1 MiB ceiling.
-	brandingMaxAssetBytes = 256 * 1024
+	// Caps per asset and in aggregate: six 128 KiB slots fit within the total cap, which in turn
+	// bounds the admin asset ConfigMap (binary keys, names, and text) below Kubernetes' 1 MiB ConfigMap ceiling.
+	brandingMaxAssetBytes = 128 * 1024
+	brandingMaxTotalBytes = 800 * 1024
 
 	reasonBrandingApplied          = "Applied"
 	reasonBrandingInvalidName      = "InvalidName"
@@ -216,6 +217,8 @@ func (r *DashboardReconciler) renderBranding(ctx context.Context, spec *v1alpha1
 
 	// All referenced assets are checked before apply; one invalid file blocks the entire brand update.
 	files := map[string]*brandingFile{}
+	counted := map[string]bool{}
+	total := 0
 	if a := spec.Assets; a != nil {
 		source := &corev1.ConfigMap{}
 		key := client.ObjectKey{Name: a.ConfigMapName, Namespace: r.ApplicationsNamespace}
@@ -248,6 +251,13 @@ func (r *DashboardReconciler) renderBranding(ctx context.Context, spec *v1alpha1
 			}
 			if err := checkBrandingAsset(s.field, s.key, body, s.favicon); err != nil {
 				return nil, err
+			}
+			if !counted[s.key] {
+				counted[s.key] = true
+				total += len(body)
+			}
+			if total > brandingMaxTotalBytes {
+				return nil, newBrandingError(reasonBrandingAssetInvalid, "the brand files together exceed %d bytes", brandingMaxTotalBytes)
 			}
 			files[s.field] = &brandingFile{ext: strings.ToLower(path.Ext(s.key)), body: body}
 		}
@@ -337,8 +347,6 @@ func checkBrandingName(field, value string) (string, error) {
 var (
 	pngMagic          = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 	icoMagic          = []byte{0, 0, 1, 0}
-	svgForbidden      = regexp.MustCompile(`(?i)<script|<foreignobject|\son[a-z]+\s*=|javascript:`)
-	svgExternalHref   = regexp.MustCompile(`(?i)\b(?:xlink:)?href\s*=\s*["']\s*(?:[a-z][a-z0-9+.-]*:|//)`)
 	brandingFileTypes = map[string]string{".svg": "svg", ".png": "png", ".ico": "ico"}
 )
 
@@ -360,12 +368,8 @@ func checkBrandingAsset(field, key string, body []byte, favicon bool) error {
 		if !utf8.Valid(body) {
 			return newBrandingError(reasonBrandingAssetInvalid, "%s: %q is not valid UTF-8 text", field, key)
 		}
-		s := string(body)
-		if !strings.Contains(strings.ToLower(s), "<svg") {
-			return newBrandingError(reasonBrandingAssetInvalid, "%s: %q is not an SVG file", field, key)
-		}
-		if svgForbidden.MatchString(s) || svgExternalHref.MatchString(s) {
-			return newBrandingError(reasonBrandingAssetInvalid, "%s: %q contains scripts, event handlers or external references", field, key)
+		if err := checkSVG(body); err != nil {
+			return newBrandingError(reasonBrandingAssetInvalid, "%s: %q is not an accepted SVG: %v", field, key, err)
 		}
 	default:
 		return newBrandingError(reasonBrandingAssetInvalid, "%s: %q has an unsupported file type", field, key)

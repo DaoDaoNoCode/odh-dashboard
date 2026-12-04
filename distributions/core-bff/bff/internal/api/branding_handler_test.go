@@ -70,6 +70,7 @@ func TestBrandingAssetResponseHeaders(t *testing.T) {
 			assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"), a.Name)
 			assert.Equal(t, brandAssetCSP, rr.Header().Get("Content-Security-Policy"), a.Name)
 			assert.Contains(t, rr.Header().Get("Content-Security-Policy"), "sandbox")
+			assert.Equal(t, "same-origin", rr.Header().Get("Cross-Origin-Resource-Policy"), a.Name)
 			assert.Contains(t, rr.Header().Get("Cache-Control"), "immutable")
 		}
 	}
