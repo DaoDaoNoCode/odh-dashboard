@@ -123,7 +123,6 @@ describe('AboutDialog', () => {
     useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
-    // eslint-disable-next-line no-restricted-syntax
     render(<AboutDialog onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
@@ -137,17 +136,19 @@ describe('AboutDialog', () => {
     const componentReleasesTableRows = await screen.findAllByTestId('table-row-data');
     const displayedDate = new Date(lastUpdate.textContent);
 
-    // eslint-disable-next-line no-restricted-syntax
     expect(aboutText.textContent).toContain('Open Data Hub');
-    // eslint-disable-next-line no-restricted-syntax
-    expect(name.textContent).toContain('Open Data Hub');
-    expect(version.textContent).toContain('1.0.1');
+    expect(name.textContent).toBe('Product version');
+    expect(version.textContent).toBe('Open Data Hub Operator 1.0.1');
     expect(channel.textContent).toContain('fast');
     expect(accessLevel.textContent).toContain('Non-administrator');
     expect(displayedDate.toDateString()).toBe(lastUpdated.toDateString());
     // Component releases table checks
     expect(componentReleasesTable).toBeInTheDocument();
-    expect(componentReleasesTableHeader.textContent).toContain('ODH');
+    expect(screen.getByRole('heading', { name: 'Components' })).toBeInTheDocument();
+    expect(
+      within(componentReleasesTableHeader).getByRole('columnheader', { name: 'Component' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('about-attribution')).not.toBeInTheDocument();
     expect(componentReleasesTableRows).not.toHaveLength(0);
     const hasComponentReleasesMetadata = componentReleasesTableRows.some(
       (row) => row.textContent.includes('KServe') && row.textContent.includes('1.12.0'),
@@ -162,7 +163,7 @@ describe('AboutDialog', () => {
     appContext.isRHOAI = true;
     userInfo.isAdmin = true;
     if (dscStatus.release) {
-      dscStatus.release.name = 'OpenShift AI Self-Managed version';
+      dscStatus.release.name = 'OpenShift AI Self-Managed';
     }
     useAppContextMock.mockReturnValue(appContext);
     useUserMock.mockReturnValue(userInfo);
@@ -170,7 +171,6 @@ describe('AboutDialog', () => {
     useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
-    // eslint-disable-next-line no-restricted-syntax
     render(<AboutDialog onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
@@ -184,16 +184,17 @@ describe('AboutDialog', () => {
     const componentReleasesTableRows = await screen.findAllByTestId('table-row-data');
     const displayedDate = new Date(lastUpdate.textContent);
 
-    // eslint-disable-next-line no-restricted-syntax
     expect(aboutText.textContent).toContain('OpenShift');
-    expect(name.textContent).toContain('OpenShift AI');
-    expect(version.textContent).toContain('1.0.1');
+    expect(name.textContent).toBe('Product version');
+    expect(version.textContent).toBe('OpenShift AI Self-Managed 1.0.1');
     expect(channel.textContent).toContain('fast');
     expect(accessLevel.textContent).toContain('Administrator');
     expect(displayedDate.toDateString()).toBe(lastUpdated.toDateString());
     // Component releases table checks
     expect(componentReleasesTable).toBeInTheDocument();
-    expect(componentReleasesTableHeader.textContent).toContain('RHOAI');
+    expect(
+      within(componentReleasesTableHeader).getByRole('columnheader', { name: 'Component' }),
+    ).toBeInTheDocument();
     expect(componentReleasesTableRows).not.toHaveLength(0);
     const hasComponentReleasesMetadata = componentReleasesTableRows.some(
       (row) => row.textContent.includes('KServe') && row.textContent.includes('1.12.0'),
