@@ -1,7 +1,7 @@
 package controller
 
-// RHAISTRAT-3163 POC: The operator materializes a per-UI ConfigMap from dashboard-branding-settings;
-// when mounted content diverges from what the cluster holds, dependent workloads restart.
+// RHAISTRAT-3163 POC: From dashboard-branding-settings the operator builds one ConfigMap per UI;
+// when mounted bytes differ from cluster state, dependent workloads roll.
 
 import (
 	"bytes"
@@ -36,12 +36,12 @@ import (
 const (
 	dashboardBrandingConfigMapName  = "dashboard-branding"
 	maasPortalBrandingConfigMapName = "maas-portal-branding"
-	// brandingSettingsConfigMapName holds admin-defined brand data in the applications namespace.
-	// Its literal name is hard-coded; reconciliation never derives it from user input.
+	// brandingSettingsConfigMapName stores administrator brand configuration in the applications namespace.
+	// The name is fixed in code; reconcile logic does not compute it from user-supplied values.
 	brandingSettingsConfigMapName = "dashboard-branding-settings"
 	brandingHashAnnotation        = "dashboard.opendatahub.io/branding-hash"
-	// Reflects the most recent settings revision; the operator stamps this only on the dashboard-generated ConfigMap.
-	// core-bff consults that annotation since its service account lacks permission to get the Dashboard CR.
+	// Records the latest settings revision; only the operator-authored dashboard ConfigMap receives this annotation.
+	// core-bff reads it because its service account cannot get the Dashboard CR.
 	brandingSourceVersionAnnotation = "dashboard.opendatahub.io/branding-source-version"
 	brandingStatusAnnotation        = "dashboard.opendatahub.io/branding-status"
 	brandingStatusVersionAnnotation = "dashboard.opendatahub.io/branding-status-version"
@@ -52,10 +52,10 @@ const (
 	conditionBrandingApplied        = "BrandingApplied"
 	brandingContractKey             = "branding.json"
 	brandingMaxNameLength           = 64
-	// brandingMaxAboutTextLength counts Unicode code points, as core-bff's branding.MaxAboutTextRunes does.
+	// brandingMaxAboutTextLength limits length by Unicode code point, matching core-bff's branding.MaxAboutTextRunes.
 	brandingMaxAboutTextLength = 1000
-	// Per-file and combined limits: six 128 KiB buckets stay under the overall budget, keeping the
-	// administrator settings ConfigMap—keys, filenames, and payload—under Kubernetes' 1 MiB ConfigMap limit.
+	// Per-asset and aggregate caps: six 128 KiB slots fit the budget so keys, filenames, and payload in the
+	// admin settings ConfigMap stay below Kubernetes' 1 MiB ConfigMap ceiling.
 	brandingMaxAssetBytes = 128 * 1024
 	brandingMaxTotalBytes = 800 * 1024
 
@@ -67,15 +67,15 @@ const (
 	reasonBrandingAssetMissing    = "AssetKeyMissing"
 	reasonBrandingAssetInvalid    = "AssetInvalid"
 
-	// Settings ConfigMap key names are fixed; core-bff and published docs both depend on them.
+	// Key names in the settings ConfigMap are stable contracts; core-bff and documentation rely on them.
 	brandingProductNameKey = "productName"
 	brandingPortalNameKey  = "portalName"
-	// brandingAboutTextKey holds the optional About dialog paragraph; only the dashboard brand carries it.
+	// brandingAboutTextKey is the optional About dialog copy; the portal brand omits it.
 	brandingAboutTextKey = "aboutText"
 )
 
-// brandingSlot describes a single branded asset entry in the settings ConfigMap. Keys combine base with a suffix
-// from exts; the suffix picks the format. field labels the slot inside renderBranding.
+// brandingSlot is one image slot in the settings ConfigMap. Settings keys are base plus an extension from exts;
+// the extension selects file format. field names the slot when renderBranding runs.
 type brandingSlot struct {
 	field   string
 	base    string
@@ -105,7 +105,7 @@ var (
 	}()
 )
 
-// brandingSource captures admin-authored branding: display names and no more than one binary per slot, indexed by field.
+// brandingSource aggregates administrator branding: textual names plus at most one file per slot, keyed by field.
 type brandingSource struct {
 	productName string
 	portalName  string
@@ -118,12 +118,12 @@ type brandingSourceFile struct {
 	body []byte
 }
 
-// brandingSettings is the choke point for locating brand configuration: currently ConfigMap
-// dashboard-branding-settings in the applications namespace. A future typed settings API would
-// require updates here only.
+// brandingSettings is where the operator loads brand configuration today: ConfigMap
+// dashboard-branding-settings in the applications namespace. A later typed settings surface would
+// change only this path.
 //
-// When branding is unset, settings is nil and version is empty. version tracks the fetched
-// revision (ConfigMap resourceVersion) and is still returned on parse rejection so status can cite it.
+// With no branding configured, settings is nil and version is "". version is the ConfigMap resourceVersion
+// from the fetch; parse failures still return it so status can reference that revision.
 func (r *DashboardReconciler) brandingSettings(ctx context.Context) (settings *brandingSource, version string, err error) {
 	cm := &corev1.ConfigMap{}
 	key := client.ObjectKey{Name: brandingSettingsConfigMapName, Namespace: r.ApplicationsNamespace}
@@ -137,8 +137,8 @@ func (r *DashboardReconciler) brandingSettings(ctx context.Context) (settings *b
 	return settings, cm.ResourceVersion, err
 }
 
-// parseBrandingSettings converts the settings ConfigMap into brandingSource. Payloads may live under data or
-// binaryData. Unrecognized keys fail fast so partial typos cannot hide missing artwork.
+// parseBrandingSettings maps the settings ConfigMap to brandingSource. Bytes may appear in data or
+// binaryData. Unknown keys error immediately so typos cannot mask absent assets.
 func parseBrandingSettings(cm *corev1.ConfigMap) (*brandingSource, error) {
 	keySet := map[string]bool{}
 	for k := range cm.Data {
@@ -306,7 +306,7 @@ func (r *DashboardReconciler) reconcileBranding(ctx context.Context, dashboard *
 	if refused {
 		log.FromContext(ctx).Info("Branding not applied; keeping the last applied brand", "reason", be.reason, "message", be.msg)
 		setBrandingCondition(dashboard, metav1.ConditionFalse, be.reason,
-			"Branding not applied: "+be.msg+". Each UI keeps the last brand applied to it; a UI with no earlier brand stays unbranded.")
+			"Branding not applied: "+truncateRunes(be.msg, brandingStatusMessageMaxLength)+". Each UI keeps the last brand applied to it; a UI with no earlier brand stays unbranded.")
 		return errors.Join(errs, r.recordBrandingRefusal(ctx, dashboard, managed, version, be.msg))
 	}
 

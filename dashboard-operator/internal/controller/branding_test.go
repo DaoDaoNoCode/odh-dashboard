@@ -2,14 +2,22 @@ package controller
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
 func brandingReason(t *testing.T, err error) string {
@@ -346,4 +354,35 @@ func TestTruncateRunes(t *testing.T) {
 	assert.Equal(t, "short", truncateRunes("short", 10))
 	assert.Equal(t, "Acmé", truncateRunes("Acmé AI", 4), "counts characters, not bytes")
 	assert.Len(t, []rune(truncateRunes(strings.Repeat("x", 2000), brandingStatusMessageMaxLength)), brandingStatusMessageMaxLength)
+}
+
+// A settings ConfigMap with thousands of unknown keys must not bloat the Dashboard status: the
+// BrandingApplied condition carries the refusal message cut to brandingStatusMessageMaxLength runes,
+// as the generated ConfigMap's status annotation does.
+func TestReconcileBrandingTruncatesTheConditionMessage(t *testing.T) {
+	s := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(s))
+	require.NoError(t, v1alpha1.AddToScheme(s))
+	settings := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: brandingSettingsConfigMapName, Namespace: "apps"},
+		Data:       map[string]string{brandingProductNameKey: "Acme"},
+	}
+	for i := range 5000 {
+		settings.Data[fmt.Sprintf("unknown-key-%04d", i)] = "x"
+	}
+	cli := fake.NewClientBuilder().WithScheme(s).WithObjects(settings).Build()
+	r := &DashboardReconciler{Client: cli, ApplicationsNamespace: "apps"}
+	dashboard := &v1alpha1.Dashboard{}
+
+	require.NoError(t, r.reconcileBranding(context.Background(), dashboard))
+
+	cond := conditions.FindStatusCondition(dashboard, conditionBrandingApplied)
+	require.NotNil(t, cond)
+	assert.Equal(t, metav1.ConditionFalse, cond.Status)
+	assert.Equal(t, reasonBrandingUnknownKey, cond.Reason)
+	assert.True(t, strings.HasPrefix(cond.Message, "Branding not applied: ConfigMap "), cond.Message[:80])
+	assert.True(t, strings.HasSuffix(cond.Message, ". Each UI keeps the last brand applied to it; a UI with no earlier brand stays unbranded."),
+		"the explanation after the cut message is kept")
+	assert.NotContains(t, cond.Message, "unknown-key-4999", "the key list is cut")
+	assert.Less(t, utf8.RuneCountInString(cond.Message), brandingStatusMessageMaxLength+200)
 }
