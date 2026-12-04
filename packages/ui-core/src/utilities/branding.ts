@@ -11,13 +11,15 @@
 export type PageBranding = {
   /** Human-readable title for the active surface—portal chrome and dashboard each expose their own value. */
   appName?: string;
+  /** Plain-text About dialog paragraph set by the admin; only the dashboard brand carries it. Never markup. */
+  aboutText?: string;
   logoLight?: string;
   logoDark?: string;
 };
 
 export const BRANDING_ELEMENT_ID = 'branding-json';
 
-const BRANDING_KEYS: (keyof PageBranding)[] = ['appName', 'logoLight', 'logoDark'];
+const BRANDING_KEYS: (keyof PageBranding)[] = ['appName', 'aboutText', 'logoLight', 'logoDark'];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

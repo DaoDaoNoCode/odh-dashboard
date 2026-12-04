@@ -94,7 +94,7 @@ func TestParseBrandingSettingsMapsEverySlot(t *testing.T) {
 	cm := settingsConfigMap(map[string]string{
 		"productName":           "Acme AI Cloud",
 		"portalName":            "Acme Model Portal",
-		"aboutText":             "Accepted and ignored until it is used.",
+		"aboutText":             "About Acme.",
 		"logo-dark.svg":         "dark",
 		"favicon.svg":           "favicon",
 		"portal-logo-light.svg": "portal light",
@@ -108,6 +108,7 @@ func TestParseBrandingSettingsMapsEverySlot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Acme AI Cloud", got.productName)
 	assert.Equal(t, "Acme Model Portal", got.portalName)
+	assert.Equal(t, "About Acme.", got.aboutText)
 	assert.Equal(t, map[string]brandingSourceFile{
 		"logoLight":       {key: "logo-light.png", body: png},
 		"logoDark":        {key: "logo-dark.svg", body: []byte("dark")},
@@ -123,7 +124,12 @@ func TestParseBrandingSettingsNamesOnly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Acme", got.productName)
 	assert.Empty(t, got.portalName, "portalName is optional")
+	assert.Equal(t, "x", got.aboutText)
 	assert.Empty(t, got.files)
+
+	got, err = parseBrandingSettings(settingsConfigMap(map[string]string{"productName": "Acme"}, nil))
+	require.NoError(t, err)
+	assert.Empty(t, got.aboutText, "aboutText is optional")
 }
 
 func TestParseBrandingSettingsRefuses(t *testing.T) {
@@ -174,6 +180,12 @@ func TestParseBrandingSettingsRefuses(t *testing.T) {
 			reason:      reasonBrandingInvalidName,
 			msgContains: "productName must be in data",
 		},
+		"aboutText in binaryData": {
+			data:        map[string]string{"productName": "Acme"},
+			binaryData:  map[string][]byte{"aboutText": []byte("About Acme")},
+			reason:      reasonBrandingInvalidName,
+			msgContains: "aboutText must be in data",
+		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -183,6 +195,55 @@ func TestParseBrandingSettingsRefuses(t *testing.T) {
 			assert.Contains(t, err.Error(), c.msgContains)
 		})
 	}
+}
+
+func TestCheckBrandingAboutText(t *testing.T) {
+	accepted := map[string]struct{ in, want string }{
+		"absent":                        {"", ""},
+		"whitespace only":               {" \n\t ", ""},
+		"CRLF becomes LF, tab kept":     {"Line one\r\nLine two\twith a tab", "Line one\nLine two\twith a tab"},
+		"only trailing space trimmed":   {"  Indented.\n\nSecond paragraph.  \r\n", "  Indented.\n\nSecond paragraph."},
+		"markup stays plain text":       {"</script><img src=x onerror=alert(1)>", "</script><img src=x onerror=alert(1)>"},
+		"limit counts code points":      {strings.Repeat("é", brandingMaxAboutTextLength), strings.Repeat("é", brandingMaxAboutTextLength)},
+		"trailing space past the limit": {strings.Repeat("a", brandingMaxAboutTextLength) + "   ", strings.Repeat("a", brandingMaxAboutTextLength)},
+	}
+	for name, c := range accepted {
+		t.Run(name, func(t *testing.T) {
+			got, err := checkBrandingAboutText(c.in)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+
+	refused := map[string]struct{ in, msg string }{
+		"too long":      {strings.Repeat("a", brandingMaxAboutTextLength+1), "aboutText is longer than 1000 characters"},
+		"bell":          {"bell\a here", "aboutText contains a control character other than newline and tab"},
+		"lone CR":       {"lone\rCR", "aboutText contains a control character"},
+		"escape":        {"esc\x1b[31m red", "aboutText contains a control character"},
+		"C1 control":    {"next\u0085line", "aboutText contains a control character"},
+		"invalid UTF-8": {"bad \xff byte", "aboutText is not valid UTF-8 text"},
+	}
+	for name, c := range refused {
+		t.Run(name, func(t *testing.T) {
+			got, err := checkBrandingAboutText(c.in)
+			assert.Empty(t, got)
+			assert.Equal(t, reasonBrandingInvalidAbout, brandingReason(t, err))
+			assert.Contains(t, err.Error(), c.msg)
+		})
+	}
+}
+
+func TestRenderBrandingAboutTextIsDashboardOnly(t *testing.T) {
+	got, err := renderBranding(&brandingSource{productName: "Acme", aboutText: "About Acme.\r\nSecond line.  "})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"Acme","aboutText":"About Acme.\nSecond line."}`, got.dashboard.data[brandingContractKey])
+	assert.JSONEq(t, `{"name":"Acme"}`, got.portal.data[brandingContractKey], "the portal has no About dialog")
+
+	without, err := renderBranding(&brandingSource{productName: "Acme"})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"Acme"}`, without.dashboard.data[brandingContractKey], "no aboutText key when it is absent")
+	assert.NotEqual(t, without.dashboard.hash, got.dashboard.hash, "a changed About text restarts the dashboard")
+	assert.Equal(t, without.portal.hash, got.portal.hash, "a changed About text does not restart the portal")
 }
 
 func TestRenderBrandingPortalFallback(t *testing.T) {
@@ -223,6 +284,14 @@ func TestRenderBrandingRefuses(t *testing.T) {
 		"blank productName": {
 			settings: &brandingSource{productName: "   "},
 			reason:   reasonBrandingInvalidName,
+		},
+		"aboutText too long": {
+			settings: &brandingSource{productName: "Acme", aboutText: strings.Repeat("a", brandingMaxAboutTextLength+1)},
+			reason:   reasonBrandingInvalidAbout,
+		},
+		"control character in aboutText": {
+			settings: &brandingSource{productName: "Acme", aboutText: "About\x00Acme"},
+			reason:   reasonBrandingInvalidAbout,
 		},
 		"markup in portalName": {
 			settings: &brandingSource{productName: "Acme", portalName: "<b>Portal</b>"},

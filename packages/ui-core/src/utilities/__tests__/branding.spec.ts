@@ -52,6 +52,25 @@ describe('readPageBranding', () => {
   });
 });
 
+describe('readPageBranding aboutText', () => {
+  it('keeps the About text as given, line breaks and markup-like characters included', () => {
+    const aboutText = 'About Acme.\n\n</script><img src=x onerror=alert(1)>';
+    expect(readPageBranding(docWith(JSON.stringify({ appName: 'Acme', aboutText })))).toEqual({
+      appName: 'Acme',
+      aboutText,
+    });
+  });
+
+  it.each([7, null, true, ['About'], { text: 'About' }, '', '   '])(
+    'ignores an About text that is not a non-empty string: %p',
+    (aboutText) => {
+      expect(readPageBranding(docWith(JSON.stringify({ appName: 'Acme', aboutText })))).toEqual({
+        appName: 'Acme',
+      });
+    },
+  );
+});
+
 describe('name helpers', () => {
   it('uses the app name, then the build value', () => {
     expect(getDisplayProductName({ appName: 'Portal' })).toBe('Portal');

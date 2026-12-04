@@ -14,7 +14,9 @@ const PageElementID = "branding-json"
 // installs and deep paths such as /maas-portal/ keep working for static resources.
 type PageBranding struct {
 	// AppName is the human-readable product name in chrome and headers.
-	AppName   string `json:"appName"`
+	AppName string `json:"appName"`
+	// AboutText is plain text for the About dialog; front ends render it as text, never as markup.
+	AboutText string `json:"aboutText,omitempty"`
 	LogoLight string `json:"logoLight,omitempty"`
 	LogoDark  string `json:"logoDark,omitempty"`
 }
@@ -55,6 +57,7 @@ func AssetURL(publicPath string, a *Asset) string {
 func (b *Brand) PageData(publicPath string) PageBranding {
 	return PageBranding{
 		AppName:   b.Name,
+		AboutText: b.AboutText,
 		LogoLight: AssetURL(publicPath, b.LogoLight),
 		LogoDark:  AssetURL(publicPath, b.LogoDark),
 	}

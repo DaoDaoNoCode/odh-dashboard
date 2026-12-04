@@ -36,8 +36,9 @@ const (
 
 // contract unmarshaling ignores keys that are not modeled.
 type contract struct {
-	Name  string `json:"name"`
-	Logos struct {
+	Name      string `json:"name"`
+	AboutText string `json:"aboutText"`
+	Logos     struct {
 		Light string `json:"light"`
 		Dark  string `json:"dark"`
 	} `json:"logos"`
@@ -65,7 +66,9 @@ type Asset struct {
 // Brand holds loaded branding; nil *Brand indicates branding was not present.
 type Brand struct {
 	// Name is what this UI shows as its title.
-	Name      string
+	Name string
+	// AboutText is the plain-text About dialog paragraph; only the dashboard brand carries one.
+	AboutText string
 	LogoLight *Asset
 	LogoDark  *Asset
 	Favicon   *Asset
@@ -92,7 +95,12 @@ func Load(dir string) (*Brand, error) {
 		return nil, errors.New("name is required")
 	}
 
-	b := &Brand{Name: c.Name}
+	aboutText, err := CheckAboutText(c.AboutText)
+	if err != nil {
+		return nil, fmt.Errorf("aboutText: %w", err)
+	}
+
+	b := &Brand{Name: c.Name, AboutText: aboutText}
 	for _, f := range []struct {
 		field, name string
 		into        **Asset

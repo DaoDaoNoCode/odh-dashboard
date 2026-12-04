@@ -52,6 +52,14 @@ func TestCheckAboutText(t *testing.T) {
 		_, err = CheckAboutText(in)
 		assert.ErrorIs(t, err, ErrAboutCharacters, "%q", in)
 	}
+	text, err = CheckAboutText("  Indented.\n\nSecond paragraph.  \r\n\t")
+	require.NoError(t, err)
+	assert.Equal(t, "  Indented.\n\nSecond paragraph.", text, "only trailing whitespace is dropped")
+	_, err = CheckAboutText(strings.Repeat("a", MaxAboutTextRunes) + "   ")
+	require.NoError(t, err, "trailing whitespace does not count")
+	_, err = CheckAboutText(strings.Repeat("é", MaxAboutTextRunes))
+	require.NoError(t, err, "the limit counts code points, not bytes")
+
 	text, err = CheckAboutText("<script>alert(1)</script>")
 	require.NoError(t, err, "markup is plain text here; it is never interpreted")
 	assert.Equal(t, "<script>alert(1)</script>", text)

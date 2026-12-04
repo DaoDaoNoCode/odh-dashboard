@@ -120,13 +120,14 @@ func CheckName(raw string) (string, error) {
 	return name, nil
 }
 
-// CheckAboutText collapses CRLF to LF (typical for browser form posts) and validates content.
-// Treat input as literal text—no layer interprets it as markup.
+// CheckAboutText collapses CRLF to LF (typical for browser form posts), drops trailing whitespace
+// and validates content. Treat input as literal text—no layer interprets it as markup. The
+// dashboard operator applies the same rule (checkBrandingAboutText); keep the two identical.
 func CheckAboutText(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", ErrNotUTF8
 	}
-	text := strings.ReplaceAll(raw, "\r\n", "\n")
+	text := strings.TrimRightFunc(strings.ReplaceAll(raw, "\r\n", "\n"), unicode.IsSpace)
 	if utf8.RuneCountInString(text) > MaxAboutTextRunes {
 		return "", ErrAboutTooLong
 	}

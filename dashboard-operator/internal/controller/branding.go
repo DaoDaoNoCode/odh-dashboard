@@ -52,6 +52,8 @@ const (
 	conditionBrandingApplied        = "BrandingApplied"
 	brandingContractKey             = "branding.json"
 	brandingMaxNameLength           = 64
+	// brandingMaxAboutTextLength counts Unicode code points, as core-bff's branding.MaxAboutTextRunes does.
+	brandingMaxAboutTextLength = 1000
 	// Per-file and combined limits: six 128 KiB buckets stay under the overall budget, keeping the
 	// administrator settings ConfigMap—keys, filenames, and payload—under Kubernetes' 1 MiB ConfigMap limit.
 	brandingMaxAssetBytes = 128 * 1024
@@ -59,6 +61,7 @@ const (
 
 	reasonBrandingApplied         = "Applied"
 	reasonBrandingInvalidName     = "InvalidName"
+	reasonBrandingInvalidAbout    = "InvalidAboutText"
 	reasonBrandingUnknownKey      = "UnknownKey"
 	reasonBrandingConflictingKeys = "ConflictingKeys"
 	reasonBrandingAssetMissing    = "AssetKeyMissing"
@@ -67,7 +70,7 @@ const (
 	// Settings ConfigMap key names are fixed; core-bff and published docs both depend on them.
 	brandingProductNameKey = "productName"
 	brandingPortalNameKey  = "portalName"
-	// brandingAboutTextKey is forward-looking: parsing tolerates it but reconciliation ignores the value today.
+	// brandingAboutTextKey holds the optional About dialog paragraph; only the dashboard brand carries it.
 	brandingAboutTextKey = "aboutText"
 )
 
@@ -106,6 +109,7 @@ var (
 type brandingSource struct {
 	productName string
 	portalName  string
+	aboutText   string
 	files       map[string]brandingSourceFile
 }
 
@@ -180,7 +184,7 @@ func parseBrandingSettings(cm *corev1.ConfigMap) (*brandingSource, error) {
 			brandingSettingsConfigMapName, strings.Join(conflicts, ", "))
 	}
 
-	for _, k := range []string{brandingProductNameKey, brandingPortalNameKey} {
+	for _, k := range []string{brandingProductNameKey, brandingPortalNameKey, brandingAboutTextKey} {
 		if _, ok := cm.BinaryData[k]; ok {
 			return nil, newBrandingError(reasonBrandingInvalidName, "ConfigMap %s: %s must be in data, not binaryData", brandingSettingsConfigMapName, k)
 		}
@@ -191,6 +195,7 @@ func parseBrandingSettings(cm *corev1.ConfigMap) (*brandingSource, error) {
 	}
 	out.productName = productName
 	out.portalName = cm.Data[brandingPortalNameKey]
+	out.aboutText = cm.Data[brandingAboutTextKey]
 	return out, nil
 }
 
@@ -242,9 +247,10 @@ func (r *DashboardReconciler) brandingOperands(dashboard *v1alpha1.Dashboard) []
 // brandingContract models the branding.json payload expected by core-bff.
 // For each UI the operator emits one ConfigMap limited to display name, light/dark logos, and favicon.
 type brandingContract struct {
-	Name    string            `json:"name"`
-	Logos   *brandingLogoPair `json:"logos,omitempty"`
-	Favicon string            `json:"favicon,omitempty"`
+	Name      string            `json:"name"`
+	AboutText string            `json:"aboutText,omitempty"`
+	Logos     *brandingLogoPair `json:"logos,omitempty"`
+	Favicon   string            `json:"favicon,omitempty"`
 }
 
 type brandingLogoPair struct {
@@ -400,6 +406,10 @@ func renderBranding(settings *brandingSource) (*brandingPerUI, error) {
 	if portalName == "" {
 		portalName = productName
 	}
+	aboutText, err := checkBrandingAboutText(settings.aboutText)
+	if err != nil {
+		return nil, err
+	}
 
 	// Validation covers every file up front; a single bad file rejects the whole update.
 	// Six full-size slots (768 KiB) stay under the total cap, so the total check guards against added slots.
@@ -439,10 +449,11 @@ func renderBranding(settings *brandingSource) (*brandingPerUI, error) {
 	}
 
 	out := &brandingPerUI{}
-	if out.dashboard, err = renderBrandingForUI(productName, files["logoLight"], files["logoDark"], files["favicon"]); err != nil {
+	// Only the dashboard has an About dialog, so the portal brand never carries the About text.
+	if out.dashboard, err = renderBrandingForUI(productName, aboutText, files["logoLight"], files["logoDark"], files["favicon"]); err != nil {
 		return nil, err
 	}
-	if out.portal, err = renderBrandingForUI(portalName, portalLight, portalDark, portalFavicon); err != nil {
+	if out.portal, err = renderBrandingForUI(portalName, "", portalLight, portalDark, portalFavicon); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -462,7 +473,7 @@ type brandingPerUI struct {
 
 // renderBrandingForUI produces branding.json plus binary companions for one UI. Stored filenames stay
 // logo-light, logo-dark, and favicon regardless of which settings keys supplied the source bytes.
-func renderBrandingForUI(name string, light, dark, favicon *brandingFile) (*renderedBranding, error) {
+func renderBrandingForUI(name, aboutText string, light, dark, favicon *brandingFile) (*renderedBranding, error) {
 	out := &renderedBranding{data: map[string]string{}, binaryData: map[string][]byte{}}
 	add := func(base string, f *brandingFile) string {
 		if f == nil {
@@ -472,7 +483,7 @@ func renderBrandingForUI(name string, light, dark, favicon *brandingFile) (*rend
 		out.binaryData[fileName] = f.body
 		return fileName
 	}
-	contract := brandingContract{Name: name, Favicon: add("favicon", favicon)}
+	contract := brandingContract{Name: name, AboutText: aboutText, Favicon: add("favicon", favicon)}
 	if pair := (brandingLogoPair{Light: add("logo-light", light), Dark: add("logo-dark", dark)}); pair != (brandingLogoPair{}) {
 		contract.Logos = &pair
 	}
@@ -495,6 +506,23 @@ func checkBrandingName(field, value string) (string, error) {
 		if unicode.IsControl(c) || c == '<' || c == '>' {
 			return "", newBrandingError(reasonBrandingInvalidName, "%s contains a character that is not allowed", field)
 		}
+	}
+	return value, nil
+}
+
+// checkBrandingAboutText applies the same rule as core-bff's branding.CheckAboutText: CRLF becomes LF,
+// trailing whitespace is dropped, at most brandingMaxAboutTextLength code points remain, and newline
+// and tab are the only control characters allowed. The text is plain text; no UI interprets it as markup.
+func checkBrandingAboutText(value string) (string, error) {
+	if !utf8.ValidString(value) {
+		return "", newBrandingError(reasonBrandingInvalidAbout, "%s is not valid UTF-8 text", brandingAboutTextKey)
+	}
+	value = strings.TrimRightFunc(strings.ReplaceAll(value, "\r\n", "\n"), unicode.IsSpace)
+	if utf8.RuneCountInString(value) > brandingMaxAboutTextLength {
+		return "", newBrandingError(reasonBrandingInvalidAbout, "%s is longer than %d characters", brandingAboutTextKey, brandingMaxAboutTextLength)
+	}
+	if strings.ContainsFunc(value, func(c rune) bool { return c != '\n' && c != '\t' && unicode.IsControl(c) }) {
+		return "", newBrandingError(reasonBrandingInvalidAbout, "%s contains a control character other than newline and tab", brandingAboutTextKey)
 	}
 	return value, nil
 }

@@ -69,6 +69,16 @@ func TestLoadNameOnly(t *testing.T) {
 	assert.Empty(t, b.Assets())
 }
 
+func TestLoadAboutText(t *testing.T) {
+	b, err := Load(writeBrand(t, `{"name":"Acme","aboutText":"About Acme.\nSecond line.\twith a tab"}`, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "About Acme.\nSecond line.\twith a tab", b.AboutText)
+
+	b, err = Load(writeBrand(t, `{"name":"Acme"}`, nil))
+	require.NoError(t, err)
+	assert.Empty(t, b.AboutText, "aboutText is optional")
+}
+
 func TestLoadIgnoresUnknownFields(t *testing.T) {
 	b, err := Load(writeBrand(t, `{"name":"Acme","colors":{"brand":"#000"}}`, nil))
 	require.NoError(t, err)
@@ -104,6 +114,8 @@ func TestLoadIsAllOrNothing(t *testing.T) {
 		"not a plain name":    `{"name":"A","logos":{"light":".hidden.svg"}}`,
 		"missing favicon":     `{"name":"A","logos":{"light":"l.svg"},"favicon":"f.svg"}`,
 		"dark without a file": `{"name":"A","logos":{"dark":"nope.svg"}}`,
+		"aboutText not text":  `{"name":"A","aboutText":7}`,
+		"aboutText control":   `{"name":"A","aboutText":"bell\u0007"}`,
 	}
 	for name, contract := range cases {
 		t.Run(name, func(t *testing.T) {

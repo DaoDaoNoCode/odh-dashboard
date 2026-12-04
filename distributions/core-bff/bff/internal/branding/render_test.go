@@ -126,6 +126,30 @@ func TestRenderIndexEscapesNames(t *testing.T) {
 	assert.Contains(t, page, `href="/maas-portal/red-hat-ai-favicon.svg"`, "no brand favicon keeps the default link")
 }
 
+func TestRenderIndexAboutTextStaysInert(t *testing.T) {
+	about := "About Acme.\n</script><img src=x onerror=alert(1)> & <!-- more"
+	b := &Brand{Name: "Acme", AboutText: about}
+	out, err := RenderIndex([]byte(dashboardPage), b)
+	require.NoError(t, err)
+	page := string(out)
+
+	m := pageJSON.FindStringSubmatch(page)
+	require.Len(t, m, 2)
+	assert.NotContains(t, m[1], "<", "no raw < can close the script element or open a tag")
+	assert.NotContains(t, m[1], ">")
+	assert.NotContains(t, m[1], "&")
+	assert.Equal(t, strings.Count(dashboardPage, "</script>")+1, strings.Count(page, "</script>"),
+		"the only added closing tag is the branding script's own")
+	assert.NotContains(t, page, "<img")
+	assert.Equal(t, map[string]any{"appName": "Acme", "aboutText": about}, pageData(t, page), "the text round-trips unchanged")
+}
+
+func TestRenderIndexOmitsEmptyAboutText(t *testing.T) {
+	out, err := RenderIndex([]byte(dashboardPage), &Brand{Name: "Acme"})
+	require.NoError(t, err)
+	assert.NotContains(t, pageData(t, string(out)), "aboutText")
+}
+
 func TestRenderIndexWithoutFaviconLinkOrTitle(t *testing.T) {
 	b := loadSample(t, "dashboard")
 	out, err := RenderIndex([]byte(`<html><head></head><body></body></html>`), b)

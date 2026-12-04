@@ -2,7 +2,7 @@
 
 package controller_test
 
-// RHAISTRAT-3163 POC: runs dashboard-branding-settings ConfigMap flows through a live API server end to end.
+// RHAISTRAT-3163 POC: exercises dashboard-branding-settings ConfigMap handling against a real API server from start to finish.
 
 import (
 	"context"
@@ -45,8 +45,8 @@ const (
 	brandingMaxFileBytes    = 128 * 1024
 )
 
-// writeDashboardDeploymentFixture plants a bare-minimum RHOAI dashboard Deployment in the manifest tree
-// so integration tests can load the default dashboard branding hash from manifests.
+// writeDashboardDeploymentFixture drops a minimal RHOAI dashboard Deployment into the manifest tree
+// so integration tests can read the default dashboard branding hash from manifests.
 func writeDashboardDeploymentFixture(t *testing.T, base string) {
 	t.Helper()
 	overlay := filepath.Join(base, "rhoai")
@@ -100,7 +100,7 @@ func brandingDashboardSpec(core, portal string) v1alpha1.DashboardSpec {
 	}
 }
 
-// acmeSettings supplies settings ConfigMap entries with product branding separate from portal branding.
+// acmeSettings returns settings ConfigMap keys where product branding differs from portal branding.
 func acmeSettings() map[string]string {
 	return map[string]string{
 		"productName":           "Acme AI Cloud",
@@ -112,7 +112,7 @@ func acmeSettings() map[string]string {
 	}
 }
 
-// withSettings clones base and overlays the given changes onto the copy.
+// withSettings duplicates base and merges the supplied changes into that duplicate.
 func withSettings(base, changes map[string]string) map[string]string {
 	out := maps.Clone(base)
 	maps.Copy(out, changes)
@@ -127,7 +127,7 @@ func withoutSettings(base map[string]string, keys ...string) map[string]string {
 	return out
 }
 
-// testPNGBody builds a byte slice of length size that satisfies the operator PNG validation.
+// testPNGBody produces a byte slice of the requested length that passes the operator's PNG checks.
 func testPNGBody(size int) []byte {
 	return append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, make([]byte, size-8)...)
 }
@@ -142,7 +142,7 @@ func createBrandingSettings(t *testing.T, data map[string]string, binaryData map
 	require.NoError(t, k8sClient.Create(context.Background(), cm))
 }
 
-// setBrandingSettings overwrites the settings ConfigMap Data and BinaryData in full.
+// setBrandingSettings replaces the settings ConfigMap Data and BinaryData entirely.
 func setBrandingSettings(t *testing.T, data map[string]string, binaryData map[string][]byte) {
 	t.Helper()
 	cm := getConfigMap(t, brandingSettingsCM)
@@ -165,7 +165,7 @@ func brandingSettingsVersion(t *testing.T) string {
 	return cm.ResourceVersion
 }
 
-// assertBrandingStatus verifies branding status annotations the operator writes on the generated dashboard ConfigMap.
+// assertBrandingStatus checks branding status annotations the operator sets on the generated dashboard ConfigMap.
 func assertBrandingStatus(t *testing.T, cm *corev1.ConfigMap, status, statusVersion, sourceVersion string) {
 	t.Helper()
 	require.NotNil(t, cm)
@@ -185,9 +185,9 @@ func cleanupBranding(t *testing.T, r *ctrlpkg.DashboardReconciler) {
 	finishForegroundDeletions(t)
 }
 
-// finishForegroundDeletions waits for foreground Deployment deletes started during teardown.
-// envtest has no garbage collector; without this, a Deployment from a prior test can linger in Terminating
-// and block the next test from creating the same resource name.
+// finishForegroundDeletions blocks until foreground Deployment deletes begun during teardown finish.
+// envtest does not run a garbage collector; omitting this lets a Deployment from an earlier test remain Terminating
+// and stop the next test from claiming the same resource name.
 func finishForegroundDeletions(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -250,7 +250,7 @@ func setStates(t *testing.T, core, portal string) {
 	require.NoError(t, k8sClient.Update(context.Background(), d))
 }
 
-// Portal-only lifecycle: apply and update branding, then remove it with core Removed and portal Managed.
+// Portal-only lifecycle: branding is applied and updated, then cleared with core Removed and portal Managed.
 func TestIntegration_BrandingPortalOnlyLifecycle(t *testing.T) {
 	r := newBrandingReconciler(t)
 	t.Cleanup(func() { cleanupBranding(t, r) })
@@ -260,7 +260,7 @@ func TestIntegration_BrandingPortalOnlyLifecycle(t *testing.T) {
 	reconcile(t, r)
 	reconcile(t, r)
 
-	// Branding ought to take effect once the first reconcile finishes.
+	// After the first reconcile completes, branding should be live.
 	portalCM := getConfigMap(t, portalBrandingCM)
 	require.NotNil(t, portalCM, "the portal's generated ConfigMap exists on a portal-only cluster")
 	assert.Equal(t, "maas-portal", portalCM.Labels[labels.PlatformPartOf])
@@ -283,18 +283,18 @@ func TestIntegration_BrandingPortalOnlyLifecycle(t *testing.T) {
 	assert.Equal(t, "Applied", conditionReason(d, brandingConditionType))
 	assert.Equal(t, "Brand applied to the MaaS portal", conditionMessage(d, brandingConditionType))
 
-	// Identical settings: an extra reconcile must not change hashes or restart workloads.
+	// With unchanged settings, another reconcile must leave hashes and workloads alone.
 	reconcile(t, r)
 	assert.Equal(t, firstHash, templateHash(t, "maas-portal"))
 
-	// Adjust the portal display name in settings.
+	// Edit the portal display name in settings.
 	setBrandingSettings(t, withSettings(acmeSettings(), map[string]string{"portalName": "Acme Inference Portal"}), nil)
 	reconcile(t, r)
 	assert.Equal(t, "Acme Inference Portal", brandingContractOf(t, getConfigMap(t, portalBrandingCM))["name"])
 	secondHash := templateHash(t, "maas-portal")
 	assert.NotEqual(t, firstHash, secondHash, "a changed brand restarts the portal")
 
-	// Overwrite one file entry in the settings ConfigMap.
+	// Replace a single file entry in the settings ConfigMap.
 	setBrandingSettings(t, withSettings(acmeSettings(), map[string]string{
 		"portalName":            "Acme Inference Portal",
 		"portal-logo-light.svg": brandingTestLogoSVG,
@@ -302,7 +302,7 @@ func TestIntegration_BrandingPortalOnlyLifecycle(t *testing.T) {
 	reconcile(t, r)
 	assert.NotEqual(t, secondHash, templateHash(t, "maas-portal"), "a changed file restarts the portal")
 
-	// Drop the settings ConfigMap and expect branding to disappear.
+	// Delete the settings ConfigMap and expect branding to go away.
 	deleteBrandingSettings(t)
 	reconcile(t, r)
 	assert.Nil(t, getConfigMap(t, portalBrandingCM))
@@ -310,22 +310,22 @@ func TestIntegration_BrandingPortalOnlyLifecycle(t *testing.T) {
 	assert.Empty(t, conditionStatus(getDashboard(t), brandingConditionType), "no condition without a brand")
 }
 
-// Invalid settings: the operator rejects them, retains the last good brand, and records the reason on
+// Invalid settings: the operator declines them, keeps the prior good brand, and reports the reason on
 // the Dashboard condition and the generated dashboard ConfigMap.
 func TestIntegration_BrandingInvalidInput(t *testing.T) {
 	ctx := context.Background()
 	r := newBrandingReconciler(t)
 	t.Cleanup(func() { cleanupBranding(t, r) })
 	require.NoError(t, k8sClient.Create(ctx, newDashboard(brandingDashboardSpec("Managed", "Managed"))))
-	reconcile(t, r) // initial reconcile installs the finalizer
+	reconcile(t, r) // first reconcile attaches the finalizer
 
-	// Missing settings ConfigMap: neither brand nor condition should appear.
+	// No settings ConfigMap: brand and condition should both stay absent.
 	reconcile(t, r)
 	assert.Empty(t, conditionStatus(getDashboard(t), brandingConditionType))
 	assert.Nil(t, getConfigMap(t, dashboardBrandingCM))
 	assert.Nil(t, getConfigMap(t, portalBrandingCM))
 
-	// First brand attempt rejected: the operator does not spawn a generated ConfigMap only to hold status.
+	// Failed first brand: the operator does not create a generated ConfigMap just to record status.
 	createBrandingSettings(t, withSettings(acmeSettings(), map[string]string{"logo-lite.svg": brandingTestLogoSVG}), nil)
 	reconcile(t, r)
 	d := getDashboard(t)
@@ -333,10 +333,10 @@ func TestIntegration_BrandingInvalidInput(t *testing.T) {
 	assert.Equal(t, "UnknownKey", conditionReason(d, brandingConditionType))
 	assert.Nil(t, getConfigMap(t, dashboardBrandingCM), "a refused first brand creates no generated ConfigMap")
 	assert.Nil(t, getConfigMap(t, portalBrandingCM))
-	// envtest leaves Ready False because portal pods never reach ready; that path is unrelated to branding.
+	// envtest keeps Ready False because portal pods never become ready; that behavior is outside branding.
 	assert.NotEqual(t, "UnknownKey", conditionReason(d, "Ready"), "a refused brand does not feed Ready")
 
-	// Acceptable settings apply; the generated dashboard ConfigMap tracks the settings version it used.
+	// Valid settings apply; the generated dashboard ConfigMap records the settings version it consumed.
 	setBrandingSettings(t, acmeSettings(), nil)
 	reconcile(t, r)
 	goodVersion := brandingSettingsVersion(t)
@@ -427,7 +427,7 @@ func TestIntegration_BrandingInvalidInput(t *testing.T) {
 		})
 	}
 
-	// Restore valid settings matching the prior brand: no UI restart, status returns to Applied.
+	// Put back valid settings aligned with the last brand: no UI restart, status back to Applied.
 	setBrandingSettings(t, acmeSettings(), nil)
 	reconcile(t, r)
 	latest := brandingSettingsVersion(t)
@@ -440,8 +440,8 @@ func TestIntegration_BrandingInvalidInput(t *testing.T) {
 	assert.Equal(t, "Applied", conditionReason(getDashboard(t), brandingConditionType))
 }
 
-// Covers every core versus portal management-state pairing, including when
-// one operand is Removed and the other keeps running.
+// Walks each core versus portal management-state pair, including when
+// one side is Removed while the other stays up.
 func TestIntegration_BrandingOperandMatrix(t *testing.T) {
 	tests := []struct {
 		core, portal  string
@@ -509,7 +509,7 @@ func TestIntegration_BrandingOperandMatrix(t *testing.T) {
 		require.NotEmpty(t, dashHash)
 		require.NotEqual(t, dashHash, portalHash, "each UI has its own hash")
 
-		// Portal name plus logo change together should roll only the portal workload.
+		// Changing portal name and logo together should restart only the portal workload.
 		changed := withSettings(acmeSettings(), map[string]string{
 			"portalName":            "Acme Inference Portal",
 			"portal-logo-light.svg": brandingTestLogoSVG,
@@ -767,6 +767,44 @@ func TestIntegration_BrandingEdgeCases(t *testing.T) {
 		require.NotNil(t, kept)
 		assert.Equal(t, dash.BinaryData, kept.BinaryData)
 		assert.Equal(t, dashHash, templateHash(t, "rhods-dashboard"))
+		assert.Equal(t, "Invalid", kept.Annotations[brandingStatus])
+	})
+
+	t.Run("the About text goes to the dashboard brand only", func(t *testing.T) {
+		r := newBrandingReconciler(t)
+		t.Cleanup(func() { cleanupBranding(t, r) })
+		createBrandingSettings(t, acmeSettings(), nil)
+		require.NoError(t, k8sClient.Create(ctx, newDashboard(brandingDashboardSpec("Managed", "Managed"))))
+		reconcile(t, r)
+		reconcile(t, r)
+		dashHash := templateHash(t, "rhods-dashboard")
+		portalHash := templateHash(t, "maas-portal")
+		require.NotEmpty(t, dashHash)
+
+		setBrandingSettings(t, withSettings(acmeSettings(), map[string]string{"aboutText": "Acme AI Cloud runs on Acme hardware.\r\nSecond line.  "}), nil)
+		reconcile(t, r)
+
+		dash := getConfigMap(t, dashboardBrandingCM)
+		portal := getConfigMap(t, portalBrandingCM)
+		require.NotNil(t, dash)
+		require.NotNil(t, portal)
+		assert.Equal(t, "Acme AI Cloud runs on Acme hardware.\nSecond line.", brandingContractOf(t, dash)["aboutText"],
+			"CRLF becomes LF and trailing whitespace is dropped")
+		assert.NotContains(t, brandingContractOf(t, portal), "aboutText", "the portal has no About dialog")
+		assert.NotEqual(t, dashHash, templateHash(t, "rhods-dashboard"), "a new About text restarts the dashboard")
+		assert.Equal(t, portalHash, templateHash(t, "maas-portal"), "the portal does not restart")
+		assert.Equal(t, "Applied", conditionReason(getDashboard(t), brandingConditionType))
+
+		// A refused About text keeps the last applied brand.
+		applied := dash.Data
+		setBrandingSettings(t, withSettings(acmeSettings(), map[string]string{"aboutText": "bell\a"}), nil)
+		reconcile(t, r)
+		d := getDashboard(t)
+		assert.Equal(t, "InvalidAboutText", conditionReason(d, brandingConditionType))
+		assert.Contains(t, conditionMessage(d, brandingConditionType), "aboutText contains a control character other than newline and tab")
+		kept := getConfigMap(t, dashboardBrandingCM)
+		require.NotNil(t, kept)
+		assert.Equal(t, applied, kept.Data)
 		assert.Equal(t, "Invalid", kept.Annotations[brandingStatus])
 	})
 

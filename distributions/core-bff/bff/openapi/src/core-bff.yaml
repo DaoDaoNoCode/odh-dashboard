@@ -2808,7 +2808,8 @@ components:
       description: >-
         multipart/form-data body of PUT /api/v1/branding. Names: 1 to 64 characters after
         trimming, without < or > or control characters. aboutText: at most 1,000 characters,
-        newline and tab allowed (CRLF is stored as LF), other control characters refused. A file
+        newline and tab allowed (CRLF is stored as LF, trailing whitespace is dropped), other control
+        characters refused. A file
         part's form name is its slot; the extension of its filename picks the type (svg or png,
         and ico for favicon slots). SVG files must pass the branding SVG allow-list (no scripts,
         event handlers, external references or style blocks).
