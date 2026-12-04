@@ -3,25 +3,31 @@ import { AboutModal, Alert, Bullseye, Spinner, Content } from '@patternfly/react
 import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import type { DataScienceClusterComponentStatus } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponentMap } from '@odh-dashboard/plugin-core/areas';
-import { ODH_LOGO, ODH_LOGO_DARK, ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { getDashboardLogoSrc } from '#~/utilities/brandLogo';
 import { useUser, useClusterInfo } from '#~/redux/selectors';
 import { useAppContext } from '#~/app/AppContext';
 import useFetchDscStatus from '#~/concepts/areas/useFetchDscStatus';
 import { useWatchOperatorSubscriptionStatus } from '#~/utilities/useWatchOperatorSubscriptionStatus';
 import ExternalLink from '#~/components/ExternalLink';
 import { useThemeContext } from './ThemeContext';
-
-const RhoaiAboutText = `Red Hat® OpenShift® AI (formerly Red Hat OpenShift Data Science) is a flexible, scalable MLOps platform for data scientists and developers of artificial intelligence and machine learning (AI/ML) applications. Built using open source technologies, OpenShift AI supports the full lifecycle of AI/ML experiments and models, on premise and in the public cloud.`;
-const RhoaiDefaultReleaseName = `OpenShift AI`;
-const RhoaiDefaultComponentReleaseName = `RHOAI`;
-
-const OdhAboutText = `Open Data Hub is an open source AI platform designed for the hybrid cloud. The community seeks to bridge the gap between application developers, data stewards, and data scientists by blending the leading open source AI tools with a unifying and intuitive user experience. Open Data Hub supports the full lifecycle of AI/ML experiments and models.`;
-const OdhDefaultReleaseName = `Open Data Hub`;
-const OdhDefaultComponentReleaseName = `ODH`;
+import { getAboutDialogText } from './aboutDialogText';
 
 interface AboutDialogProps {
   onClose: () => void;
 }
+
+// Keeps the line breaks of a plain-text paragraph (an admin's brand About text) as <br> elements,
+// so no custom white-space styling is needed and the text is only ever rendered as React text.
+const renderLines = (text: string): React.ReactNode =>
+  text.split('\n').map((line, index) => (
+    // Lines have no identity of their own; the text is static while the dialog is open.
+    // eslint-disable-next-line react/no-array-index-key
+    <React.Fragment key={index}>
+      {index > 0 ? <br /> : null}
+      {line}
+    </React.Fragment>
+  ));
 
 // The current commit hash of the latest code is printed to the console
 // every time this dialog is opened.  it is not put on the
@@ -35,6 +41,10 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
   const [subStatus, loadedSubStatus, errorSubStatus] = useWatchOperatorSubscriptionStatus();
   const error = errorDsc || errorSubStatus;
   const loading = (!errorDsc && !loadedDsc) || (!errorSubStatus && !loadedSubStatus);
+  const { aboutText, attribution, version } = getAboutDialogText({
+    isRHOAI,
+    release: dscStatus?.release,
+  });
 
   // Group components by display name while merging releases
   const groupedComponents = useMemo(() => {
@@ -83,18 +93,23 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
       className="odh-about-dialog"
       isOpen
       onClose={onClose}
-      brandImageSrc={`${window.location.origin}/images/${
-        theme !== 'dark' ? ODH_LOGO : ODH_LOGO_DARK
-      }`}
+      brandImageSrc={getDashboardLogoSrc(theme)}
       brandImageAlt={`${ODH_PRODUCT_NAME} logo`}
       productName={ODH_PRODUCT_NAME}
       aria-label={ODH_PRODUCT_NAME}
       data-testid="odh-about-dialog"
     >
-      <Content style={{ paddingBottom: 48 }}>
-        <h4>About</h4>
-        <p data-testid="about-text">{isRHOAI ? RhoaiAboutText : OdhAboutText}</p>
-      </Content>
+      {aboutText || attribution ? (
+        <Content style={{ paddingBottom: 48 }}>
+          {aboutText ? (
+            <>
+              <h4>About</h4>
+              <p data-testid="about-text">{renderLines(aboutText)}</p>
+            </>
+          ) : null}
+          {attribution ? <p data-testid="about-attribution">{attribution}</p> : null}
+        </Content>
+      ) : null}
       <Content>
         <div style={{ position: 'relative' }}>
           {loading ? (
@@ -104,12 +119,10 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
           ) : null}
           <Content component="dl" style={{ visibility: loading ? 'hidden' : 'visible' }}>
             <Content component="dt" data-testid="about-product-name">
-              {dscStatus?.release?.name ||
-                (isRHOAI ? RhoaiDefaultReleaseName : OdhDefaultReleaseName)}{' '}
-              version
+              Product version
             </Content>
             <Content component="dd" data-testid="about-version">
-              {dscStatus?.release?.version || 'Unknown'}
+              {version}
             </Content>
             <Content component="dt">Channel</Content>
             <Content component="dd" data-testid="about-channel">
@@ -140,16 +153,13 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
               visibility: loading ? 'hidden' : 'visible',
             }}
           >
-            <h4>Installed components</h4>
+            <h4>Components</h4>
             {groupedComponents.length > 0 ? (
               // TODO: Replace with the TableBase component https://issues.redhat.com/browse/RHOAIENG-31246
               <Table aria-label="Component Releases Table" data-testid="component-releases-table">
                 <Thead>
                   <Tr data-testid="table-row-title">
-                    <Th modifier="wrap">
-                      {isRHOAI ? RhoaiDefaultComponentReleaseName : OdhDefaultComponentReleaseName}{' '}
-                      component
-                    </Th>
+                    <Th modifier="wrap">Component</Th>
                     <Th modifier="wrap">Upstream component</Th>
                     <Th modifier="wrap">Upstream version</Th>
                   </Tr>

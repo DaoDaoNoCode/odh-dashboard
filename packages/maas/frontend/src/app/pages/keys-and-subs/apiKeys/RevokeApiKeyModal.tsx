@@ -83,8 +83,8 @@ const RevokeApiKeyModal: React.FC<RevokeApiKeyModalProps> = ({
       <Stack hasGutter>
         <StackItem>
           The <strong>{apiKey.name}</strong> API key will be revoked, and any applications or
-          services currently using the key will lose access. The key will remain visible from within
-          OpenShift AI, but can no longer be used for authentication.
+          services currently using the key will lose access. The key will still be listed, but can
+          no longer be used for authentication.
         </StackItem>
       </Stack>
     </DeleteModal>

@@ -8,6 +8,7 @@ import { useUser } from '#~/redux/selectors';
 // Used to define the ADMIN_USER flag currently relied upon in some extensions
 // which should be updated to use RBAC instead.
 const ADMIN_USER_FLAG = 'ADMIN_USER';
+// eslint-disable-next-line no-restricted-syntax -- plugin flag name, not shown to users
 const RHOAI_FLAG = 'RHOAI';
 
 export const PluginStoreAreaFlagsProvider: React.FC = () => {

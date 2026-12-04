@@ -1,0 +1,5 @@
+{
+  "name": "Acme Model Portal",
+  "logos": { "light": "logo-light.svg", "dark": "logo-dark.svg" },
+  "favicon": "favicon.svg"
+}

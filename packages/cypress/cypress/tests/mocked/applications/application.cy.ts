@@ -11,11 +11,13 @@ import {
 } from '@odh-dashboard/internal/__mocks__/mockConsoleLinks';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { OdhPlatformType } from '@odh-dashboard/internal/types';
+import { mockPageBranding } from '@odh-dashboard/internal/__mocks__/mockPageBranding';
 import { appChrome } from '../../../pages/appChrome';
 import { asDisallowedUser, asProductAdminUser } from '../../../utils/mockUsers';
 import { aboutDialog } from '../../../pages/aboutDialog';
 import { interceptMlflowStatus } from '../../../utils/mlflowUtils';
 import { loginDialog } from '../../../pages/loginDialog';
+import { interceptPageBranding } from '../../../utils/pageBranding';
 
 describe('Application', () => {
   it('should disallow access to the dashboard', () => {
@@ -150,11 +152,59 @@ describe('Application', () => {
     aboutDialog.show();
 
     aboutDialog.findText().should('contain.text', 'Open Data Hub');
-    aboutDialog.findProductName().should('contain.text', 'test application');
-    aboutDialog.findProductVersion().should('contain.text', '1.0.1');
+    aboutDialog.findAttribution().should('not.exist');
+    aboutDialog.findProductVersionLabel().should('have.text', 'Product version');
+    aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
     aboutDialog.findChannel().should('contain.text', 'fast');
     aboutDialog.isUserAccessLevel();
     aboutDialog.findLastUpdate().should('contain.text', 'June 25, 2024');
+    aboutDialog.findComponentsHeading().should('exist');
+    aboutDialog.findTableColumnHeader('Component').should('exist');
+  });
+
+  it('should show the attribution line instead of the product text on a branded page', () => {
+    interceptPageBranding(mockPageBranding({ appName: 'Acme AI' }));
+    cy.interceptOdh(
+      'GET /api/dsc/status',
+      mockDscStatus({ release: { name: 'test application', version: '1.0.1' } }),
+    );
+
+    appChrome.visit();
+    aboutDialog.show();
+
+    aboutDialog.findText().should('not.exist');
+    aboutDialog
+      .findAttribution()
+      .should('have.text', `Based on ${Cypress.env('ODH_PRODUCT_NAME')}`);
+    aboutDialog.findAttribution().should('not.contain.text', 'Acme AI');
+    aboutDialog.findProductVersionLabel().should('have.text', 'Product version');
+    aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
+  });
+
+  it("should show the brand's About text above the attribution line on a branded page", () => {
+    interceptPageBranding(
+      mockPageBranding({
+        appName: 'Acme AI',
+        aboutText: 'Acme AI is our platform.\nAsk your administrator for access.',
+      }),
+    );
+    cy.interceptOdh(
+      'GET /api/dsc/status',
+      mockDscStatus({ release: { name: 'test application', version: '1.0.1' } }),
+    );
+
+    appChrome.visit();
+    aboutDialog.show();
+
+    aboutDialog
+      .findText()
+      .should('have.text', 'Acme AI is our platform.Ask your administrator for access.')
+      .find('br')
+      .should('have.length', 1);
+    aboutDialog
+      .findAttribution()
+      .should('have.text', `Based on ${Cypress.env('ODH_PRODUCT_NAME')}`);
+    aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
   });
 
   it('should show the about modal for ODH component releases table', () => {
@@ -204,7 +254,7 @@ describe('Application', () => {
     appChrome.visit();
     aboutDialog.show();
 
-    aboutDialog.findProductName().should('contain.text', 'Open Data Hub');
+    aboutDialog.findProductVersion().should('have.text', 'Open Data Hub 1.0.1');
   });
 
   it('should show the about modal for RHOAI application', () => {
@@ -227,7 +277,7 @@ describe('Application', () => {
     aboutDialog.show();
 
     aboutDialog.findText().should('contain.text', 'OpenShift');
-    aboutDialog.findProductName().should('contain.text', 'OpenShift AI');
+    aboutDialog.findProductVersion().should('have.text', 'OpenShift AI Self-Managed 2.21.0');
   });
 
   it('should show the login modal when receiving a 403 status code', () => {

@@ -361,7 +361,23 @@ const extensions: (NavExtension | TabRoutePageExtension)[] = [
   },
   {
     type: 'app.navigation/href',
+    properties: {
+      id: 'settings-branding',
+      title: 'Branding',
+      href: '/settings/branding',
+      section: 'settings',
+      accessReview: {
+        group: 'services.platform.opendatahub.io',
+        resource: 'auths',
+        verb: 'patch',
+        name: 'auth',
+      },
+    },
+  },
+  {
+    type: 'app.navigation/href',
     flags: {
+      // eslint-disable-next-line no-restricted-syntax -- plugin flag name, not shown to users
       required: [SupportedArea.COMMUNITY_PLUGINS_SETTINGS, ADMIN_USER, 'RHOAI'],
     },
     properties: {

@@ -2,8 +2,8 @@ import React from 'react';
 import { Alert, AlertActionCloseButton } from '@patternfly/react-core';
 import { useIsAreaAvailable, SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
+import { PRODUCT_IDENTITY_NAME } from '@odh-dashboard/ui-core/utilities/branding';
 import PipelineMigrationNoteLinks from '#~/concepts/pipelines/content/PipelineMigrationNoteLinks';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
 
 export const InvalidArgoDeploymentAlert: React.FC = () => {
   const [invalidArgoDeploymentAlertDismissed, setInvalidArgoDeploymentAlertDismissed] =
@@ -29,7 +29,7 @@ export const InvalidArgoDeploymentAlert: React.FC = () => {
       title="Pipelines enablement failed"
     >
       Pipelines could not be enabled because a version of Argo Workflows that is not managed by Red
-      Hat is installed on your cluster. To learn more, view the {ODH_PRODUCT_NAME} 2.9
+      Hat is installed on your cluster. To learn more, view the {PRODUCT_IDENTITY_NAME} 2.9
       documentation.
     </Alert>
   );

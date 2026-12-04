@@ -1,18 +1,8 @@
 const globals = require('globals');
 const { merge } = require('./utils');
+const { productNameRestrictedSyntax, productNameExcludedFiles } = require('./product-names');
 
-const typescriptBaseNoRestrictedSyntax = [
-  {
-    selector:
-      'Literal[value=/\\bRed Hat OpenShift AI\\b/i],JSXText[value=/\\bRed Hat OpenShift AI\\b/i]',
-    message:
-      'Do not hard code product name `Red Hat OpenShift AI`. Use `~/utilities/const#ODH_PRODUCT_NAME` instead.',
-  },
-  {
-    selector: 'Literal[value=/\\bOpen Data Hub\\b/i],JSXText[value=/\\bOpen Data Hub\\b/i]',
-    message:
-      'Do not hard code product name `Open Data Hub`. Use `~/utilities/const#ODH_PRODUCT_NAME` instead.',
-  },
+const modalRestrictedSyntax = [
   {
     selector:
       'JSXElement[openingElement.name.name=/Modal/]:has(> JSXOpeningElement:has(> [name.name=/(isOpen|open)/][value]))',
@@ -20,6 +10,10 @@ const typescriptBaseNoRestrictedSyntax = [
       "Do not control modals visibility with 'isOpen|open', use conditional rendering instead.",
   },
 ];
+
+const typescriptBaseNoRestrictedSyntax = [...productNameRestrictedSyntax, ...modalRestrictedSyntax];
+
+const testAndMockFiles = ['**/__mocks__/**', '**/__tests__/**'];
 
 const typescriptBase = {
   parser: '@typescript-eslint/parser',
@@ -112,7 +106,7 @@ module.exports = {
     merge(typescriptBase, { files: ['*.ts', '*.tsx'] }),
     merge(typescriptBase, {
       files: ['*.ts', '*.tsx'],
-      excludedFiles: ['**/__mocks__/**', '**/__tests__/**'],
+      excludedFiles: testAndMockFiles,
       rules: {
         'no-restricted-syntax': ['error', ...typescriptBaseNoRestrictedSyntax],
         '@typescript-eslint/consistent-type-assertions': [
@@ -123,6 +117,14 @@ module.exports = {
         ],
       },
     }),
+    {
+      // Product names are allowed in tests, Cypress and upstream subtrees; the modal rule still applies.
+      files: productNameExcludedFiles.filter((pattern) => !testAndMockFiles.includes(pattern)),
+      excludedFiles: testAndMockFiles,
+      rules: {
+        'no-restricted-syntax': ['error', ...modalRestrictedSyntax],
+      },
+    },
     merge(typescriptBase, {
       files: [
         '**/extensions/**/*.ts',

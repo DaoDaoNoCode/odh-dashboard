@@ -19,6 +19,8 @@ import { BuildStatus } from '#~/types';
 import { StorageClassKind } from '#~/k8sTypes';
 import AboutDialog from '#~/app/AboutDialog';
 import { useWatchOperatorSubscriptionStatus } from '#~/utilities/useWatchOperatorSubscriptionStatus';
+import { getAboutDialogText } from '#~/app/aboutDialogText';
+import { mockPageBranding } from '#~/__mocks__/mockPageBranding';
 
 jest.mock('#~/app/AppContext', () => ({
   __esModule: true,
@@ -36,6 +38,13 @@ jest.mock('#~/concepts/areas/useFetchDscStatus', () => ({
   default: jest.fn(),
 }));
 
+// The page brand is read once at import; the branded cases pass one to the real text builder.
+jest.mock('#~/app/aboutDialogText', () => {
+  const actual: typeof import('#~/app/aboutDialogText') =
+    jest.requireActual('#~/app/aboutDialogText');
+  return { ...actual, getAboutDialogText: jest.fn(actual.getAboutDialogText) };
+});
+
 jest.mock('#~/utilities/useWatchOperatorSubscriptionStatus', () => ({
   __esModule: true,
   useWatchOperatorSubscriptionStatus: jest.fn(),
@@ -46,6 +55,9 @@ const useAppContextMock = jest.mocked(useAppContext);
 const useClusterInfoMock = jest.mocked(useClusterInfo);
 const useFetchDscStatusMock = jest.mocked(useFetchDscStatus);
 const useWatchOperatorSubscriptionStatusMock = jest.mocked(useWatchOperatorSubscriptionStatus);
+const getAboutDialogTextMock = jest.mocked(getAboutDialogText);
+const { getAboutDialogText: actualGetAboutDialogText }: typeof import('#~/app/aboutDialogText') =
+  jest.requireActual('#~/app/aboutDialogText');
 
 describe('AboutDialog', () => {
   const lastUpdated = new Date('2024-06-25T00:00:00Z');
@@ -123,7 +135,6 @@ describe('AboutDialog', () => {
     useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
-    // eslint-disable-next-line no-restricted-syntax
     render(<AboutDialog onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
@@ -137,17 +148,19 @@ describe('AboutDialog', () => {
     const componentReleasesTableRows = await screen.findAllByTestId('table-row-data');
     const displayedDate = new Date(lastUpdate.textContent);
 
-    // eslint-disable-next-line no-restricted-syntax
     expect(aboutText.textContent).toContain('Open Data Hub');
-    // eslint-disable-next-line no-restricted-syntax
-    expect(name.textContent).toContain('Open Data Hub');
-    expect(version.textContent).toContain('1.0.1');
+    expect(name.textContent).toBe('Product version');
+    expect(version.textContent).toBe('Open Data Hub Operator 1.0.1');
     expect(channel.textContent).toContain('fast');
     expect(accessLevel.textContent).toContain('Non-administrator');
     expect(displayedDate.toDateString()).toBe(lastUpdated.toDateString());
     // Component releases table checks
     expect(componentReleasesTable).toBeInTheDocument();
-    expect(componentReleasesTableHeader.textContent).toContain('ODH');
+    expect(screen.getByRole('heading', { name: 'Components' })).toBeInTheDocument();
+    expect(
+      within(componentReleasesTableHeader).getByRole('columnheader', { name: 'Component' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('about-attribution')).not.toBeInTheDocument();
     expect(componentReleasesTableRows).not.toHaveLength(0);
     const hasComponentReleasesMetadata = componentReleasesTableRows.some(
       (row) => row.textContent.includes('KServe') && row.textContent.includes('1.12.0'),
@@ -162,7 +175,7 @@ describe('AboutDialog', () => {
     appContext.isRHOAI = true;
     userInfo.isAdmin = true;
     if (dscStatus.release) {
-      dscStatus.release.name = 'OpenShift AI Self-Managed version';
+      dscStatus.release.name = 'OpenShift AI Self-Managed';
     }
     useAppContextMock.mockReturnValue(appContext);
     useUserMock.mockReturnValue(userInfo);
@@ -170,7 +183,6 @@ describe('AboutDialog', () => {
     useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
-    // eslint-disable-next-line no-restricted-syntax
     render(<AboutDialog onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
@@ -184,16 +196,17 @@ describe('AboutDialog', () => {
     const componentReleasesTableRows = await screen.findAllByTestId('table-row-data');
     const displayedDate = new Date(lastUpdate.textContent);
 
-    // eslint-disable-next-line no-restricted-syntax
     expect(aboutText.textContent).toContain('OpenShift');
-    expect(name.textContent).toContain('OpenShift AI');
-    expect(version.textContent).toContain('1.0.1');
+    expect(name.textContent).toBe('Product version');
+    expect(version.textContent).toBe('OpenShift AI Self-Managed 1.0.1');
     expect(channel.textContent).toContain('fast');
     expect(accessLevel.textContent).toContain('Administrator');
     expect(displayedDate.toDateString()).toBe(lastUpdated.toDateString());
     // Component releases table checks
     expect(componentReleasesTable).toBeInTheDocument();
-    expect(componentReleasesTableHeader.textContent).toContain('RHOAI');
+    expect(
+      within(componentReleasesTableHeader).getByRole('columnheader', { name: 'Component' }),
+    ).toBeInTheDocument();
     expect(componentReleasesTableRows).not.toHaveLength(0);
     const hasComponentReleasesMetadata = componentReleasesTableRows.some(
       (row) => row.textContent.includes('KServe') && row.textContent.includes('1.12.0'),
@@ -247,6 +260,53 @@ describe('AboutDialog', () => {
       );
     },
   );
+
+  describe('on a branded page', () => {
+    const renderBranded = (aboutText?: string) => {
+      getAboutDialogTextMock.mockImplementation((options) =>
+        actualGetAboutDialogText({
+          ...options,
+          brand: mockPageBranding({ appName: 'Acme AI', aboutText }),
+          showRedHatAttribution: true,
+          productIdentityName: 'Red Hat OpenShift AI',
+        }),
+      );
+      useAppContextMock.mockReturnValue(appContext);
+      useUserMock.mockReturnValue(userInfo);
+      useClusterInfoMock.mockReturnValue(clusterInfo);
+      useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
+      useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
+      render(<AboutDialog onClose={jest.fn()} />);
+    };
+
+    afterEach(() => {
+      getAboutDialogTextMock.mockImplementation(actualGetAboutDialogText);
+    });
+
+    it("should show the brand's About text with its line breaks, then the attribution", () => {
+      renderBranded('Acme AI is our platform.\nAsk your administrator.\n\n<b>not bold</b>');
+
+      expect(screen.getByRole('heading', { name: 'About' })).toBeInTheDocument();
+      const aboutText = screen.getByTestId('about-text');
+      expect(aboutText).toHaveTextContent('Acme AI is our platform.');
+      expect(aboutText.querySelectorAll('br')).toHaveLength(3);
+      expect(aboutText.querySelector('b')).toBeNull();
+      expect(aboutText.textContent).toContain('<b>not bold</b>');
+      expect(screen.getByTestId('about-attribution')).toHaveTextContent(
+        'Based on Red Hat OpenShift AI',
+      );
+    });
+
+    it('should show only the attribution when the brand has no About text', () => {
+      renderBranded();
+
+      expect(screen.queryByRole('heading', { name: 'About' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('about-text')).not.toBeInTheDocument();
+      expect(screen.getByTestId('about-attribution')).toHaveTextContent(
+        'Based on Red Hat OpenShift AI',
+      );
+    });
+  });
 
   it('should show subscription request failures', () => {
     const subscriptionError = new Error('subscription status unavailable');

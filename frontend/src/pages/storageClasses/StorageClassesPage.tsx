@@ -56,8 +56,8 @@ const StorageClassesPageInternal: React.FC<StorageClassesPageInternalProps> = ({
             />
 
             <EmptyStateBody>
-              At least one OpenShift storage class is required to use OpenShift AI. Configure a
-              storage class in OpenShift, or request that your admin configure one.
+              At least one storage class is required. Configure a storage class in OpenShift, or
+              request that your admin configure one.
             </EmptyStateBody>
             <EmptyStateFooter>
               <WhosMyAdministrator />

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="40" viewBox="0 0 260 40">
+  <circle cx="20" cy="20" r="18" fill="#b48ade"/>
+  <circle cx="20" cy="20" r="8" fill="#f2b632"/>
+  <text x="46" y="27" font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#ffffff">Acme</text>
+  <text x="104" y="27" font-family="Helvetica, Arial, sans-serif" font-size="20" font-weight="400" fill="#b48ade">Model Portal</text>
+</svg>

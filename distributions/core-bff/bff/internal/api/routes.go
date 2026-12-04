@@ -45,6 +45,7 @@ func (app *App) newServiceMux() *http.ServeMux {
 	app.registerConfigRoutes(apiRouter)
 	app.registerConnectionTypeRoutes(apiRouter)
 	app.registerModelServingRoutes(apiRouter)
+	app.registerBrandingAdminRoutes(apiRouter)
 
 	mux := http.NewServeMux()
 	mux.Handle(APIPathPrefix+"/", apiRouter)
@@ -110,10 +111,16 @@ func isShellDocumentPath(urlPath string) bool {
 // CSPNoncePlaceholder. Reading the file instead of handing it to http.ServeFile is what
 // allows the body and the CSP header (set by withDocumentCSP) to carry the same nonce.
 func (app *App) serveIndexHTML(w http.ResponseWriter, r *http.Request) {
-	shell, err := os.ReadFile(filepath.Join(app.config.StaticAssetsDir, constants.IndexHTMLFileName))
-	if err != nil {
-		http.Error(w, "document unavailable", http.StatusInternalServerError)
-		return
+	// RHAISTRAT-3163 POC: branding is baked into the shell at startup; nonce substitution
+	// still happens per request, so the two layers stack.
+	shell := app.brandedIndex
+	if shell == nil {
+		var err error
+		shell, err = os.ReadFile(filepath.Join(app.config.StaticAssetsDir, constants.IndexHTMLFileName))
+		if err != nil {
+			http.Error(w, "document unavailable", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	nonce := cspNonceFromRequest(r)
@@ -138,6 +145,7 @@ func (app *App) newCombinedMux(serviceMux *http.ServeMux, staticHandler http.Han
 	app.registerPublicHealthcheckRoute(mux)
 	app.registerPublicNIMRoutes(mux)
 	app.registerPublicOpenAPIRoutes(mux)
+	app.registerPublicBrandingRoute(mux)
 	mux.Handle("/", app.publicRoute(staticHandler))
 
 	// Authenticated routes (token required)

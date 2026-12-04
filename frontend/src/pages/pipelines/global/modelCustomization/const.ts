@@ -1,3 +1,9 @@
+import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+
+const PRODUCT_DOCS_LINK =
+  // eslint-disable-next-line no-restricted-syntax -- documentation link; its title names the documented product
+  '[Red Hat OpenShift AI documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/)';
+
 export enum FineTunePageSections {
   PROJECT_DETAILS = 'fine-tune-section-project-details',
   PIPELINE_DETAILS = 'fine-tine-section-pipeline-details',
@@ -119,7 +125,7 @@ export const EXPECTED_FINE_TUNING_PIPELINE_PARAMETERS: string[] = [
 
 export const taxonomyMarkdownTitle = 'Creating a taxonomy for LAB-tuning';
 
-export const taxonomyMarkdownContent = `To use LAB-tuning on Red Hat OpenShift AI, you must have a taxonomy stored in a Git repository. A taxonomy is a structured set of training data that defines the _knowledge_ and _skills_ your model should learn.
+export const taxonomyMarkdownContent = `To use LAB-tuning on ${ODH_PRODUCT_NAME}, you must have a taxonomy stored in a Git repository. A taxonomy is a structured set of training data that defines the _knowledge_ and _skills_ your model should learn.
 
 **Knowledge**
 
@@ -136,7 +142,7 @@ A data set where you can teach the model how to do a task. Skills are split into
 
 ## Taxonomy tree structure
 
-A taxonomy tree for LAB-tuning organizes training data using a cascading directory structure. Each branch ends in a leaf node, and each leaf node is a directory with a \`qna.yaml\` file focused on a specific knowledge area or skill. Your taxonomy tree for OpenShift AI must include a \`root\` directory, a \`knowledge\` directory, and a \`compositional_skills\` directory. 
+A taxonomy tree for LAB-tuning organizes training data using a cascading directory structure. Each branch ends in a leaf node, and each leaf node is a directory with a \`qna.yaml\` file focused on a specific knowledge area or skill. Your taxonomy tree must include a \`root\` directory, a \`knowledge\` directory, and a \`compositional_skills\` directory. 
 
 For more information about the taxonomy tree and \`qna.yaml\` file structure, see the [Red Hat Enterprise Linux AI documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_ai/).
 
@@ -144,26 +150,26 @@ For more information about the taxonomy tree and \`qna.yaml\` file structure, se
 
 Setting up your taxonomy for LAB-tuning involves the following steps:
 
-1. Create your taxonomy by using RHEL AI, as described in the [Red Hat Enterprise Linux AI documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_ai/), or manually, following the guidance in the [Red Hat OpenShift AI documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/).
+1. Create your taxonomy by using RHEL AI, as described in the [Red Hat Enterprise Linux AI documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux_ai/), or manually, following the guidance in the ${PRODUCT_DOCS_LINK}.
 2. Upload your taxonomy to a Git repository. For an example, see [https://github.com/RedHatOfficial/rhelai-sample-taxonomy](https://github.com/RedHatOfficial/rhelai-sample-taxonomy).
-3. Provide the Git repository URL containing your taxonomy, along with any required authentication details, when creating your LAB-tuning run in OpenShift AI.
+3. Provide the Git repository URL containing your taxonomy, along with any required authentication details, when creating your LAB-tuning run.
 
-For more detailed information about setting up your taxonomy, see the [Red Hat OpenShift AI documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/).`;
+For more detailed information about setting up your taxonomy, see the ${PRODUCT_DOCS_LINK}.`;
 
 export const teacherJudgeMarkdownTitle = 'Deploying LAB teacher and LAB judge models';
 
-export const teacherJudgeMarkdownContent = `To use LAB-tuning on Red Hat OpenShift AI, you must have deployed a LAB teacher model and a LAB judge model.
+export const teacherJudgeMarkdownContent = `To use LAB-tuning on ${ODH_PRODUCT_NAME}, you must have deployed a LAB teacher model and a LAB judge model.
 
 * **LAB teacher model:** Generates synthetic data for training.   
 * **LAB judge model:** Evaluates model performance.
 
 Setting up your LAB teacher model and LAB judge model requires performing the following steps for each model:
 
-1. Find a LAB teacher or LAB judge model in the OpenShift AI model catalog.  
+1. Find a LAB teacher or LAB judge model in the model catalog.  
 2. Upload the model to your object storage.  
 3. Configure the object storage as a data connection within your project.  
 4. If authorization is enabled on the model, configure service accounts to manage access.  
-5. Deploy the model in OpenShift AI.  
-6. When creating your LAB-tuning run in OpenShift AI, provide the model name, endpoint, and token, if applicable.
+5. Deploy the model.  
+6. When creating your LAB-tuning run, provide the model name, endpoint, and token, if applicable.
 
-For more detailed information about setting up your LAB teacher and LAB judge models, see the [Red Hat OpenShift AI documentation](https://docs.redhat.com/en/documentation/red_hat_openshift_ai/).`;
+For more detailed information about setting up your LAB teacher and LAB judge models, see the ${PRODUCT_DOCS_LINK}.`;
