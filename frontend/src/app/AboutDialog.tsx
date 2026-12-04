@@ -17,6 +17,18 @@ interface AboutDialogProps {
   onClose: () => void;
 }
 
+// Keeps the line breaks of a plain-text paragraph (an admin's brand About text) as <br> elements,
+// so no custom white-space styling is needed and the text is only ever rendered as React text.
+const renderLines = (text: string): React.ReactNode =>
+  text.split('\n').map((line, index) => (
+    // Lines have no identity of their own; the text is static while the dialog is open.
+    // eslint-disable-next-line react/no-array-index-key
+    <React.Fragment key={index}>
+      {index > 0 ? <br /> : null}
+      {line}
+    </React.Fragment>
+  ));
+
 // The current commit hash of the latest code is printed to the console
 // every time this dialog is opened.  it is not put on the
 // dialog itself so as not to confuse users.
@@ -92,7 +104,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
           {aboutText ? (
             <>
               <h4>About</h4>
-              <p data-testid="about-text">{aboutText}</p>
+              <p data-testid="about-text">{renderLines(aboutText)}</p>
             </>
           ) : null}
           {attribution ? <p data-testid="about-attribution">{attribution}</p> : null}

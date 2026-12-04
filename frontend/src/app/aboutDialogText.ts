@@ -21,7 +21,10 @@ const RHOAI_DEFAULT_RELEASE_NAME = 'OpenShift AI';
 const ODH_DEFAULT_RELEASE_NAME = 'Open Data Hub';
 
 export type AboutDialogText = {
-  /** Long-form product copy; omitted when branding is present. */
+  /**
+   * Paragraph under the About heading: the installed product's copy when unbranded, the admin's
+   * brand aboutText when branded (omitted when the brand has none). Plain text; may hold newlines.
+   */
   aboutText?: string;
   /** Static "based on" line for white-label installs that reference the upstream product. */
   attribution?: string;
@@ -52,8 +55,13 @@ export const getAboutDialogText = ({
   if (!brand?.appName) {
     return { aboutText: isRHOAI ? RHOAI_ABOUT_TEXT : ODH_ABOUT_TEXT, version: versionWithName };
   }
+  const brandAboutText = brand.aboutText?.trim() ? { aboutText: brand.aboutText } : {};
   if (showRedHatAttribution && productIdentityName) {
-    return { attribution: `Based on ${productIdentityName}`, version: versionWithName };
+    return {
+      ...brandAboutText,
+      attribution: `Based on ${productIdentityName}`,
+      version: versionWithName,
+    };
   }
-  return { version: release?.version || 'Unknown' };
+  return { ...brandAboutText, version: release?.version || 'Unknown' };
 };

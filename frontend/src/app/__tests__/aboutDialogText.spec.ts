@@ -4,6 +4,8 @@ import { SHOW_RED_HAT_ATTRIBUTION_WHEN_BRANDED, getAboutDialogText } from '#~/ap
 const rhoaiRelease = { name: 'OpenShift AI Self-Managed', version: '3.7.0' };
 const odhRelease = { name: 'Open Data Hub', version: '3.4.0' };
 const brand = mockPageBranding({ appName: 'Acme AI' });
+const brandAboutText = 'Acme AI is our platform.\n\nAsk your administrator for access.';
+const brandWithText = mockPageBranding({ appName: 'Acme AI', aboutText: brandAboutText });
 
 describe('getAboutDialogText', () => {
   it('should attribute branded installs by default', () => {
@@ -62,6 +64,15 @@ describe('getAboutDialogText', () => {
       expect(text.aboutText).toBeDefined();
       expect(text.attribution).toBeUndefined();
     });
+
+    it('should ignore an About text when the brand has no name', () => {
+      const text = getAboutDialogText({
+        isRHOAI: true,
+        release: rhoaiRelease,
+        brand: { aboutText: brandAboutText },
+      });
+      expect(text.aboutText).toMatch(/^Red Hat® OpenShift® AI/);
+    });
   });
 
   describe('with a brand and the attribution shown', () => {
@@ -76,6 +87,33 @@ describe('getAboutDialogText', () => {
       expect(text.aboutText).toBeUndefined();
       expect(text.attribution).toBe('Based on Red Hat OpenShift AI');
       expect(text.version).toBe('OpenShift AI Self-Managed 3.7.0');
+    });
+
+    it("should show the brand's About text above the attribution line", () => {
+      const text = getAboutDialogText({
+        isRHOAI: true,
+        release: rhoaiRelease,
+        brand: brandWithText,
+        showRedHatAttribution: true,
+        productIdentityName: 'Red Hat OpenShift AI',
+      });
+      expect(text).toEqual({
+        aboutText: brandAboutText,
+        attribution: 'Based on Red Hat OpenShift AI',
+        version: 'OpenShift AI Self-Managed 3.7.0',
+      });
+    });
+
+    it('should treat a blank brand About text as none', () => {
+      const text = getAboutDialogText({
+        isRHOAI: true,
+        release: rhoaiRelease,
+        brand: { appName: 'Acme AI', aboutText: '  \n ' },
+        showRedHatAttribution: true,
+        productIdentityName: 'Red Hat OpenShift AI',
+      });
+      expect(text).not.toHaveProperty('aboutText');
+      expect(text.attribution).toBe('Based on Red Hat OpenShift AI');
     });
 
     it('should drop the attribution when the build has no product name', () => {
@@ -101,6 +139,17 @@ describe('getAboutDialogText', () => {
         productIdentityName: 'Red Hat OpenShift AI',
       });
       expect(text).toEqual({ version: '3.7.0' });
+    });
+
+    it("should show the brand's About text and only the version number", () => {
+      const text = getAboutDialogText({
+        isRHOAI: false,
+        release: odhRelease,
+        brand: brandWithText,
+        showRedHatAttribution: false,
+        productIdentityName: 'Open Data Hub',
+      });
+      expect(text).toEqual({ aboutText: brandAboutText, version: '3.4.0' });
     });
 
     it('should show Unknown when the cluster reports no version', () => {

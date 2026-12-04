@@ -181,6 +181,32 @@ describe('Application', () => {
     aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
   });
 
+  it("should show the brand's About text above the attribution line on a branded page", () => {
+    interceptPageBranding(
+      mockPageBranding({
+        appName: 'Acme AI',
+        aboutText: 'Acme AI is our platform.\nAsk your administrator for access.',
+      }),
+    );
+    cy.interceptOdh(
+      'GET /api/dsc/status',
+      mockDscStatus({ release: { name: 'test application', version: '1.0.1' } }),
+    );
+
+    appChrome.visit();
+    aboutDialog.show();
+
+    aboutDialog
+      .findText()
+      .should('have.text', 'Acme AI is our platform.Ask your administrator for access.')
+      .find('br')
+      .should('have.length', 1);
+    aboutDialog
+      .findAttribution()
+      .should('have.text', `Based on ${Cypress.env('ODH_PRODUCT_NAME')}`);
+    aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
+  });
+
   it('should show the about modal for ODH component releases table', () => {
     const dscStatus = mockDscStatus({});
     dscStatus.components = {
