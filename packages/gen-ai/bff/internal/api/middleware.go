@@ -514,6 +514,11 @@ func (app *App) AttachBFFMaaSClient(next func(http.ResponseWriter, *http.Request
 		// at this point in the chain. The header is only used if the handler actually calls MaaS BFF.
 		forwardHeaders[constants.MaaSReturnAllModelsHeader] = "true"
 
+		// PROTOTYPE: pass the portal tenant on so maas-ui uses that tenant's maas-api.
+		if tenant := r.Header.Get(constants.PortalTenantHeader); tenant != "" {
+			forwardHeaders[constants.PortalTenantHeader] = tenant
+		}
+
 		// Create BFF client for MaaS target with forwarded headers
 		client := app.bffClientFactory.CreateClientWithHeaders(bffclient.BFFTargetMaaS, authToken, forwardHeaders)
 		if client == nil {
