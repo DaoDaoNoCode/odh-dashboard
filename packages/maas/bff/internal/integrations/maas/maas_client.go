@@ -91,21 +91,39 @@ func NewMaasClient(logger *slog.Logger, baseURL string) (*MaasClient, error) {
 
 // SetBaseURL configures (or reconfigures) the maas-api base URL used for requests.
 func (c *MaasClient) SetBaseURL(baseURL string) error {
-	if baseURL == "" {
-		return fmt.Errorf("maas-api base URL must not be empty")
-	}
-	parsed, err := url.Parse(baseURL)
+	prefix, err := parseMaasApiPrefix(baseURL)
 	if err != nil {
 		return err
-	}
-	if parsed.Scheme == "" || parsed.Host == "" {
-		return fmt.Errorf("maas-api base URL %q is missing scheme or host", baseURL)
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.prefix = parsed.JoinPath("v1")
+	c.prefix = prefix
 	return nil
+}
+
+// WithBaseURL yields a context where requests from MaasClient target baseURL rather than
+// the client's stored base URL, leaving the shared client instance untouched.
+func WithBaseURL(ctx context.Context, baseURL string) (context.Context, error) {
+	prefix, err := parseMaasApiPrefix(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(ctx, constants.MaasApiPrefixKey, prefix), nil
+}
+
+func parseMaasApiPrefix(baseURL string) (*url.URL, error) {
+	if baseURL == "" {
+		return nil, fmt.Errorf("maas-api base URL must not be empty")
+	}
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, err
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return nil, fmt.Errorf("maas-api base URL %q is missing scheme or host", baseURL)
+	}
+	return parsed.JoinPath("v1"), nil
 }
 
 // Ready reports whether a base URL has been configured.
@@ -115,7 +133,10 @@ func (c *MaasClient) Ready() bool {
 	return c.prefix != nil
 }
 
-func (c *MaasClient) endpoint(parts ...string) (*url.URL, error) {
+func (c *MaasClient) endpoint(ctx context.Context, parts ...string) (*url.URL, error) {
+	if prefix, ok := ctx.Value(constants.MaasApiPrefixKey).(*url.URL); ok && prefix != nil {
+		return prefix.JoinPath(parts...), nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	if c.prefix == nil {
@@ -125,7 +146,7 @@ func (c *MaasClient) endpoint(parts ...string) (*url.URL, error) {
 }
 
 func (c *MaasClient) GetAPIKeyConfig(ctx context.Context) (*models.APIKeyConfig, error) {
-	endpoint, err := c.endpoint("api-keys", "config")
+	endpoint, err := c.endpoint(ctx, "api-keys", "config")
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +161,7 @@ func (c *MaasClient) GetAPIKeyConfig(ctx context.Context) (*models.APIKeyConfig,
 }
 
 func (c *MaasClient) GetWhoAmI(ctx context.Context) (*models.MaaSWhoAmIUpstream, error) {
-	endpoint, err := c.endpoint("me")
+	endpoint, err := c.endpoint(ctx, "me")
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +181,7 @@ func (c *MaasClient) CreateAPIKey(ctx context.Context, request models.APIKeyCrea
 		return nil, err
 	}
 
-	endpoint, err := c.endpoint("api-keys")
+	endpoint, err := c.endpoint(ctx, "api-keys")
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +200,7 @@ func (c *MaasClient) SearchAPIKeys(ctx context.Context, request models.APIKeySea
 		return nil, err
 	}
 
-	endpoint, err := c.endpoint("api-keys", "search")
+	endpoint, err := c.endpoint(ctx, "api-keys", "search")
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +218,7 @@ func (c *MaasClient) SearchAPIKeys(ctx context.Context, request models.APIKeySea
 }
 
 func (c *MaasClient) GetAPIKey(ctx context.Context, id string) (*models.APIKey, error) {
-	endpoint, err := c.endpoint("api-keys", id)
+	endpoint, err := c.endpoint(ctx, "api-keys", id)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +234,7 @@ func (c *MaasClient) GetAPIKey(ctx context.Context, id string) (*models.APIKey, 
 }
 
 func (c *MaasClient) RevokeAPIKey(ctx context.Context, id string) (*models.APIKey, error) {
-	endpoint, err := c.endpoint("api-keys", id)
+	endpoint, err := c.endpoint(ctx, "api-keys", id)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +255,7 @@ func (c *MaasClient) BulkRevokeAPIKeys(ctx context.Context, request models.APIKe
 		return nil, err
 	}
 
-	endpoint, err := c.endpoint("api-keys", "bulk-revoke")
+	endpoint, err := c.endpoint(ctx, "api-keys", "bulk-revoke")
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +269,7 @@ func (c *MaasClient) BulkRevokeAPIKeys(ctx context.Context, request models.APIKe
 }
 
 func (c *MaasClient) ListModels(ctx context.Context, headers http.Header) ([]models.MaaSModel, error) {
-	endpoint, err := c.endpoint("models")
+	endpoint, err := c.endpoint(ctx, "models")
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +285,7 @@ func (c *MaasClient) ListModels(ctx context.Context, headers http.Header) ([]mod
 }
 
 func (c *MaasClient) ListSubscriptionsForApiKeys(ctx context.Context) ([]models.SubscriptionListItem, error) {
-	endpoint, err := c.endpoint("subscriptions")
+	endpoint, err := c.endpoint(ctx, "subscriptions")
 	if err != nil {
 		return nil, err
 	}

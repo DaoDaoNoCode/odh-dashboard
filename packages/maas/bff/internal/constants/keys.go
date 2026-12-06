@@ -19,4 +19,8 @@ const (
 
 	TraceIdKey     contextKey = "TraceIdKey"
 	TraceLoggerKey contextKey = "TraceLoggerKey"
+
+	// MaasApiPrefixKey holds a per-request maas-api URL prefix (*url.URL) that overrides
+	// the MaasClient base URL for that request.
+	MaasApiPrefixKey contextKey = "MaasApiPrefixKey"
 )
