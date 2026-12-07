@@ -937,6 +937,196 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
+  # BRANDING SETTINGS ENDPOINTS (RHAISTRAT-3163 POC)
+  # =============================================================================
+
+  /api/v1/branding:
+    summary: Dashboard branding settings (admin)
+    description: >-
+      RHAISTRAT-3163 proof of concept. Reads and writes the brand a dashboard administrator sets on
+      Settings > Branding. The brand is stored in the ConfigMap dashboard-branding-settings in the
+      dashboard's own namespace; the name and namespace never come from the request. The
+      dashboard operator validates that ConfigMap again and renders the ConfigMaps the UIs load
+      at start, so a saved brand appears after the operator applies it and the UIs restart.
+      These routes exist only on OpenShift and only when core-bff runs with
+      --enable-branding-admin-api (ENABLE_BRANDING_ADMIN_API=true); otherwise they answer 404.
+      All methods are admin-only: a non-admin caller gets 403. A ConfigMap annotated
+      dashboard.opendatahub.io/branding-managed-externally=true is managed outside the
+      dashboard (for example by GitOps): GET reports managedExternally true and PUT and DELETE
+      answer 409.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandingSettings
+      summary: Get the branding settings (admin)
+      description: >-
+        Returns the stored brand with its apply status. When no brand is stored the text values
+        and resourceVersion are empty, files is empty and status.state is None.
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandingSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+    put:
+      tags:
+        - Branding
+      operationId: saveBrandingSettings
+      summary: Save the branding settings (admin)
+      description: >-
+        Saves the brand with one ConfigMap write (create or update). The text fields replace
+        the stored values: productName is required, an absent portalName or aboutText clears it.
+        Files are changed per slot: a file part replaces the slot's file (a different extension
+        removes the old key), a remove field clears the slot, and slots not named keep their
+        file. Everything is validated before the write; a failure is 400 with a message that
+        names the field. Stored files the save keeps are checked again like uploads (a failing
+        one is named with its stored key; upload a new file or remove the slot), and a dark logo
+        (logoDark, portalLogoDark) needs its light logo (logoLight, portalLogoLight) in the
+        resulting brand; that message names the light slot. The request body is limited to
+        1 MiB (413 when larger), each file to 128 KiB and all files of the resulting brand
+        together to 800 KiB. If-Match must carry
+        the resourceVersion returned by GET when a brand is stored; when none is stored, an
+        absent or empty If-Match creates it. A missing or stale If-Match is 409.
+      parameters:
+        - $ref: '#/components/parameters/BrandingIfMatch'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BrandingSaveRequest'
+            encoding:
+              logoLight:
+                contentType: image/svg+xml, image/png
+              logoDark:
+                contentType: image/svg+xml, image/png
+              favicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+              portalLogoLight:
+                contentType: image/svg+xml, image/png
+              portalLogoDark:
+                contentType: image/svg+xml, image/png
+              portalFavicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandingSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BrandingBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandingConflict'
+        '413':
+          $ref: '#/components/responses/BrandingTooLarge'
+        '415':
+          $ref: '#/components/responses/BrandingUnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+    delete:
+      tags:
+        - Branding
+      operationId: resetBrandingSettings
+      summary: Reset the branding to the defaults (admin)
+      description: >-
+        Deletes the stored brand, bound to the resourceVersion in If-Match. When no brand is
+        stored there is nothing to reset and the answer is also 204.
+      parameters:
+        - $ref: '#/components/parameters/BrandingIfMatch'
+      responses:
+        '204':
+          description: The brand was removed, or none was stored.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandingConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+
+  /api/v1/branding/files/{slot}:
+    summary: Stored branding file (admin)
+    description: >-
+      RHAISTRAT-3163 proof of concept. Returns the stored file of one slot, for previews on the
+      Branding page. Same availability and admin check as /api/v1/branding.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandingSettingsFile
+      summary: Get a stored branding file (admin)
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BrandingSlot'
+      responses:
+        '200':
+          description: >-
+            The file bytes. Content-Type is image/svg+xml, image/png or image/x-icon from the
+            stored key's extension, with X-Content-Type-Options nosniff, a sandbox
+            Content-Security-Policy, Cross-Origin-Resource-Policy same-origin and
+            Cache-Control no-store.
+          headers:
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+            Content-Security-Policy:
+              schema:
+                type: string
+                example: "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            Cross-Origin-Resource-Policy:
+              schema:
+                type: string
+                enum: [same-origin]
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/x-icon:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
 
@@ -2489,6 +2679,194 @@ components:
           success: true
           message: 'Connection to bucket my-bucket successful'
 
+    # RHAISTRAT-3163 POC: branding settings
+    BrandingSlot:
+      type: string
+      description: A branding file slot; it is also the multipart form name of its file part.
+      enum: [logoLight, logoDark, favicon, portalLogoLight, portalLogoDark, portalFavicon]
+      example: logoLight
+
+    BrandingFile:
+      type: object
+      description: Metadata of one stored branding file. The bytes are served by /api/v1/branding/files/{slot}.
+      required: [key, contentType, size, sha256]
+      properties:
+        key:
+          type: string
+          description: ConfigMap binaryData key, the slot's file name with its extension.
+          example: logo-light.svg
+        contentType:
+          type: string
+          enum: [image/svg+xml, image/png, image/x-icon]
+          example: image/svg+xml
+        size:
+          type: integer
+          minimum: 0
+          example: 2048
+        sha256:
+          type: string
+          description: Hex SHA-256 of the file bytes.
+          pattern: '^[0-9a-f]{64}$'
+          example: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+
+    BrandingStatus:
+      type: object
+      description: >-
+        Whether the dashboard operator applied the stored brand. None means no brand is
+        stored; Pending means the operator has not processed this resourceVersion yet;
+        Restarting means the operator wrote this resourceVersion and waits for the dashboard
+        and portal Deployments to finish rolling out with it; Applied means those rollouts
+        finished; Invalid means the operator refused this resourceVersion (message says why).
+      required: [state, message]
+      properties:
+        state:
+          type: string
+          enum: [None, Pending, Restarting, Applied, Invalid]
+          example: Applied
+        message:
+          type: string
+          description: >-
+            The operator's reason when state is Invalid; when state is Restarting, why an apply
+            failed (the operator retries it); otherwise empty.
+          example: ''
+
+    BrandingSettings:
+      type: object
+      description: The stored brand. Text values are plain text; nothing is interpreted as markup.
+      required:
+        - productName
+        - portalName
+        - aboutText
+        - files
+        - resourceVersion
+        - changedBy
+        - changedAt
+        - managedExternally
+        - status
+      properties:
+        productName:
+          type: string
+          maxLength: 64
+          example: Acme AI Cloud
+        portalName:
+          type: string
+          maxLength: 64
+          description: Name shown by the MaaS portal; empty means the portal uses productName.
+          example: Acme Model Portal
+        aboutText:
+          type: string
+          maxLength: 1000
+          example: Acme AI Cloud is the AI platform for Acme.
+        files:
+          type: object
+          description: Stored files keyed by slot; a slot without a file is absent.
+          properties:
+            logoLight:
+              $ref: '#/components/schemas/BrandingFile'
+            logoDark:
+              $ref: '#/components/schemas/BrandingFile'
+            favicon:
+              $ref: '#/components/schemas/BrandingFile'
+            portalLogoLight:
+              $ref: '#/components/schemas/BrandingFile'
+            portalLogoDark:
+              $ref: '#/components/schemas/BrandingFile'
+            portalFavicon:
+              $ref: '#/components/schemas/BrandingFile'
+          additionalProperties: false
+        resourceVersion:
+          type: string
+          description: Version of the stored settings; send it as If-Match on PUT and DELETE. Empty when none is stored.
+          example: '123456'
+        changedBy:
+          type: string
+          description: User who last saved the brand from the dashboard.
+          example: admin-user
+        changedAt:
+          type: string
+          description: RFC 3339 UTC time of that save, or empty.
+          example: '2026-12-04T10:15:00Z'
+        managedExternally:
+          type: boolean
+          description: True when the settings are managed outside the dashboard; the page is read-only.
+          example: false
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+      example:
+        productName: Acme AI Cloud
+        portalName: ''
+        aboutText: ''
+        files:
+          logoLight:
+            key: logo-light.svg
+            contentType: image/svg+xml
+            size: 2048
+            sha256: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+        resourceVersion: '123456'
+        changedBy: admin-user
+        changedAt: '2026-12-04T10:15:00Z'
+        managedExternally: false
+        status:
+          state: Applied
+          message: ''
+
+    BrandingSaveRequest:
+      type: object
+      description: >-
+        multipart/form-data body of PUT /api/v1/branding. Names: 1 to 64 characters after
+        trimming, without < or > or control characters. aboutText: at most 1,000 characters,
+        newline and tab allowed (CRLF is stored as LF, trailing whitespace is dropped), other control
+        characters refused. A file
+        part's form name is its slot; the extension of its filename picks the type (svg or png,
+        and ico for favicon slots). SVG files must pass the branding SVG allow-list (no scripts,
+        event handlers, external references or style blocks).
+      required: [productName]
+      properties:
+        productName:
+          type: string
+          example: Acme AI Cloud
+        portalName:
+          type: string
+          example: Acme Model Portal
+        aboutText:
+          type: string
+          example: Acme AI Cloud is the AI platform for Acme.
+        remove:
+          type: array
+          description: Slots to clear; repeat the field for several.
+          items:
+            $ref: '#/components/schemas/BrandingSlot'
+        logoLight:
+          type: string
+          format: binary
+        logoDark:
+          type: string
+          format: binary
+        favicon:
+          type: string
+          format: binary
+        portalLogoLight:
+          type: string
+          format: binary
+        portalLogoDark:
+          type: string
+          format: binary
+        portalFavicon:
+          type: string
+          format: binary
+
+  parameters:
+    BrandingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        resourceVersion of the branding settings the change is based on (from GET). Required
+        when a brand is stored; absent or empty creates the settings when none are stored.
+      schema:
+        type: string
+        example: '123456'
+
   headers:
     RequestID:
       description: Fresh BFF UUIDv4; incoming identifiers are replaced.
@@ -2955,6 +3333,76 @@ components:
             code: 409
             reason: AlreadyExists
             message: the resource already exists
+
+    # RHAISTRAT-3163 POC: branding settings responses
+    BrandingSettingsResponse:
+      description: The stored brand and its apply status.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BrandingSettings'
+
+    BrandingBadRequest:
+      description: >-
+        The submitted brand is not valid. The message is fixed BFF text that names the field;
+        submitted values are never echoed.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: BAD_REQUEST
+              message: 'logoLight: the SVG is not accepted; logos may not contain scripts, event handlers, external references or style blocks'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingConflict:
+      description: >-
+        The settings are managed outside the dashboard, If-Match is missing while a brand is
+        stored, or the settings changed since they were read (stale If-Match).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: CONFLICT
+              message: 'the branding settings were changed since they were loaded; reload them and try again'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingTooLarge:
+      description: The request body is larger than 1 MiB.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: REQUEST_ENTITY_TOO_LARGE
+              message: 'the request is larger than 1 MiB'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingUnsupportedMediaType:
+      description: The request body is not multipart/form-data.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
 
     InternalServerError:
       headers:

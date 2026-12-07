@@ -26,6 +26,8 @@ type Repositories struct {
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
 	GatewayDiscovery           *GatewayDiscoveryRepository
+	// BrandingSettings stores the admin-set brand (RHAISTRAT-3163 POC).
+	BrandingSettings BrandingSettingsStore
 }
 
 // RepositoriesConfig holds the dependencies needed to construct all repositories.
@@ -94,5 +96,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
+		BrandingSettings:           newBrandingSettingsStore(clients, cfg.Namespace),
 	}
 }
