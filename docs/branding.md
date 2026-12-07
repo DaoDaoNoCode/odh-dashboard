@@ -16,14 +16,16 @@ Each brand is one ConfigMap named `dashboard-brand-<brand>` with the label
 `dashboard.opendatahub.io/brand: <brand>`. Today there is one brand, `default`, so the ConfigMap
 is `dashboard-brand-default`. The Dashboard CRD defines no branding field.
 
-The ConfigMap lives in the applications namespace (`opendatahub` or `redhat-ods-applications`)
-unless core-bff is started with `--branding-namespace` (or `BRANDING_NAMESPACE`). The dashboard
-operator picks the namespace in one place in its code, the applications namespace today; both sides
-must name the same namespace, and the namespace must already exist.
+The ConfigMap lives in the applications namespace (`opendatahub` or `redhat-ods-applications`).
+core-bff has a `--branding-namespace` setting (or `BRANDING_NAMESPACE`), but the dashboard operator's
+side is a constant in its code today: it creates the ConfigMap and grants the MaaS portal read access
+in the applications namespace only. Leave `--branding-namespace` at its default until the operator
+reads the same setting; otherwise core-bff looks for a ConfigMap that nothing creates and the portal
+cannot read.
 
-The dashboard operator creates the ConfigMap empty when it is missing and never changes its data
-afterwards. An empty ConfigMap means the default look. The ConfigMap can be maintained in one of
-two ways:
+The dashboard operator creates the ConfigMap empty when it is missing, and again right away when it
+is deleted; it never changes the ConfigMap's data. An empty ConfigMap means the default look. The
+ConfigMap can be maintained in one of two ways:
 
 - In the UI, dashboard admins use **Settings → Branding**.
 - Where clusters are driven from code, cluster administrators can write the same ConfigMap through
@@ -43,7 +45,7 @@ two ways:
 
 With `oc create configmap --from-file`, SVG and similar text land in `data` while PNG and other binaries land in `binaryData`; both are accepted. A save from the Branding page keeps files that were not replaced and writes every file, kept or new, to `binaryData`.
 
-Each file may be at most 128 KiB. SVG files must
+Each file may be at most 128 KiB, and all files together at most 800 KiB. SVG files must
 meet an allow-list of drawing elements and attributes only: scripts, event handlers, external
 references, style blocks, and entity declarations are turned away. Ids must be unique, and every `<use>`
 must point at an element in the file that holds no other `<use>`. A `<pattern>`, `<mask>` or `<clipPath>`
@@ -76,10 +78,10 @@ is exactly what the command names. A client-side `oc apply` is not a good fit: i
 object into the `last-applied-configuration` annotation, which is limited to 256 KiB, and it does
 not remove keys that the Branding page wrote.
 
-To go back to the default brand, replace the ConfigMap with an empty one (the same command without
-the `--from-` options) or use **Reset** on the Branding page. Deleting the ConfigMap also shows the
-default look; the dashboard operator creates the empty ConfigMap again at its next reconcile, and
-until then a save from the Branding page answers that the brand settings are not set up yet.
+To go back to the default brand, use **Reset** on the Branding page or replace the ConfigMap with an
+empty one (the same command without the `--from-` options). Do not delete the ConfigMap: the
+dashboard operator creates it again, empty, within moments, but in between a save from the Branding
+page answers that the brand ConfigMap is missing and is being re-created.
 
 For a read-only Branding page, typical when GitOps owns the ConfigMap, set the annotation
 `dashboard.opendatahub.io/branding-managed-externally: "true"` in the manifest that owns it.
@@ -100,18 +102,27 @@ admin gate). On that page:
   the revision fetched when the page opened, so an admin whose page is out of date sees a conflict
   rather than a quiet overwrite;
 - reverting to defaults requires confirming the action; it writes an empty ConfigMap (it never
-  deletes it), and the page says that pages already open show the default brand after a reload;
+  deletes it), and the page says this dashboard is back to the default brand, other dashboard pods
+  and the MaaS portal, where installed, switch within about 5 seconds, and pages already open
+  show it after a reload;
 - "Last saved on this page by" names the admin of the last save from this page; changes made with
   `oc` do not update it;
-- status reads **Saved. The brand goes live within a few seconds.** until the dashboard's core-bff
-  has loaded the saved revision, then **The brand is live.**, or, when the stored brand was refused,
-  **The stored brand is not valid.** with the reason. With nothing stored, no status is shown.
+- the status is what the core-bff that answered knows about itself: **This dashboard serves the
+  stored brand.** (other dashboard pods and the MaaS portal, where installed, load it within about
+  5 seconds), **This dashboard has not loaded the stored brand yet.** while it catches up, or **The
+  stored brand is not valid.** with the reason. With nothing stored, no status is shown. While the
+  status stays "not loaded yet" or the page cannot reach core-bff, the page checks every few
+  seconds; after 10 tries it stops, says it could not check, and offers **Check again**;
+- when the stored data holds only keys core-bff does not know, the fields are empty, the status
+  shows the reason, and **Reset to default branding** stays available to clear it.
 
 core-bff checks the dashboard admin gate, then writes the ConfigMap with the signed-in admin's own
 token; it has no service-account fallback for writes. When Kubernetes refuses the write, the page
 says "your account is not allowed to change the brand settings". The settings routes exist only on
 OpenShift and only when core-bff is launched with `--enable-branding-admin-api`, which is set on the
-dashboard Deployment, not on the MaaS portal.
+dashboard Deployment, not on the MaaS portal. A core-bff with that flag but without `--branding-ui`
+serves no UI and keeps no loader: its settings API reports only whether the stored brand is valid,
+and the brand read route answers 404.
 
 ## What happens after a change
 
@@ -121,7 +132,8 @@ dashboard Deployment, not on the MaaS portal.
    `--branding-ui=portal` (or `BRANDING_UI`) chooses which fields a core-bff serves.
 1. core-bff validates what it read with the rules above. An invalid brand never replaces the one
    being served: core-bff keeps the last good brand, logs the reason, and the Branding page shows
-   the reason. A failed read is logged and also keeps the current brand.
+   the reason. A failed read also keeps the current brand; it is logged when reads start failing
+   and again when they work again, not on every check. Each read is cut off after 10 seconds.
 1. A valid brand replaces the served brand and the index.html rendered from it in one step: document
    title, favicon, and a JSON payload the SPA reads for names, logos, and About text. Files are
    served at `/branding/<brand>/<file>?v=<content hash>`; a URL whose hash matches is cached as
@@ -195,8 +207,8 @@ without a brand.
   turning SVGs into images on upload.
 - The Branding page shows the dashboard's own load of the brand. Whether the MaaS portal loaded it is
   visible only in the portal's logs.
-- When the dashboard's core-bff cannot read the ConfigMap, the page keeps saying the brand goes live
-  within a few seconds; the read error is visible only in the core-bff logs.
+- When the dashboard's core-bff cannot read the ConfigMap, the page says it has not loaded the stored
+  brand yet and stops checking after 10 tries; the read error is visible only in the core-bff logs.
 - Saves from the page need the admin's account to be allowed to update the brand ConfigMap; without
   that grant every save is refused with the message above.
 - The ConfigMap has no owner reference, so it stays behind when the dashboard is uninstalled.
