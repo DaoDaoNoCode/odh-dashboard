@@ -1039,8 +1039,8 @@ paths:
         cite the stored key; upload again or clear the slot), and a dark logo (logoDark,
         portalLogoDark) requires the matching light logo (logoLight, portalLogoLight) in the
         final brand—the error names the light slot. Body size is capped at 1 MiB (413 if
-        exceeded), each file at 128 KiB, and total file bytes in the resulting brand at 800
-        KiB. If-Match must match resourceVersion from GET; missing or stale If-Match yields 409,
+        exceeded) and each file at 128 KiB; a brand holds up to six files. If-Match must match
+        resourceVersion from GET; missing or stale If-Match yields 409,
         as does a ConfigMap the operator has not provisioned yet.
       parameters:
         - $ref: '#/components/parameters/BrandingIfMatch'

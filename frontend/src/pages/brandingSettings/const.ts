@@ -4,6 +4,7 @@ import { BrandingSlot } from './types';
 export const BRANDING_NAME_MAX_LENGTH = 64;
 export const BRANDING_ABOUT_MAX_LENGTH = 1000;
 export const BRANDING_FILE_MAX_BYTES = 128 * 1024;
+/** Internal guard, matching core-bff: six files of 128 KiB come to 768 KiB, below this. */
 export const BRANDING_TOTAL_MAX_BYTES = 800 * 1024;
 /** About 8:1: the masthead logo box is about 189 x 36 px, so a wider logo shows under about 24 px high. */
 export const BRANDING_WIDE_LOGO_RATIO = 8;

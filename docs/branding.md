@@ -45,7 +45,7 @@ ConfigMap can be maintained in one of two ways:
 
 With `oc create configmap --from-file`, SVG and similar text land in `data` while PNG and other binaries land in `binaryData`; both are accepted. A save from the Branding page keeps files that were not replaced and writes every file, kept or new, to `binaryData`.
 
-Each file may be at most 128 KiB, and all files together at most 800 KiB. SVG files must
+A brand holds up to six files, each at most 128 KiB. SVG files must
 meet an allow-list of drawing elements and attributes only: scripts, event handlers, external
 references, style blocks, and entity declarations are turned away. Ids must be unique, and every `<use>`
 must point at an element in the file that holds no other `<use>`. A `<pattern>`, `<mask>` or `<clipPath>`
@@ -211,6 +211,8 @@ without a brand.
   brand yet and stops checking after 10 tries; the read error is visible only in the core-bff logs.
 - Saves from the page need the admin's account to be allowed to update the brand ConfigMap; without
   that grant every save is refused with the message above.
+- A pod that starts while the stored brand is not valid serves the default look, while pods that
+  were already running keep the last good brand, so replicas can differ until the brand is fixed.
 - The ConfigMap has no owner reference, so it stays behind when the dashboard is uninstalled.
 - Brands stored in the ConfigMaps of earlier builds of this proof of concept are not moved over.
 - The dashboard and the portal frontends do not call the brand read API yet; they read the brand

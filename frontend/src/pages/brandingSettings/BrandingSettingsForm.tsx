@@ -41,7 +41,7 @@ import {
   BRANDING_STORED_DETAIL,
   BRANDING_STORED_MESSAGE,
   BRANDING_SLOT_INFO,
-  BRANDING_TOTAL_MAX_BYTES,
+  BRANDING_SLOTS,
 } from './const';
 import { BrandingFormErrors, BrandingFormValues, BrandingSettings, BrandingSlot } from './types';
 import {
@@ -458,7 +458,8 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
                 />
               ) : (
                 <Content component="small">
-                  All files together can be up to {BRANDING_TOTAL_MAX_BYTES / 1024} KiB.
+                  Up to {BRANDING_SLOTS.length} files, each up to {BRANDING_FILE_MAX_BYTES / 1024}{' '}
+                  KiB.
                 </Content>
               )}
               {saveError ? (
