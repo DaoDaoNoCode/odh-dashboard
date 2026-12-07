@@ -15,7 +15,8 @@ const (
 	// MaxFileBytes upper bound on one branding file.
 	MaxFileBytes = 128 * 1024
 	// MaxTotalBytes upper bound on summed size of every file in a single brand. An internal
-	// guard: six files of MaxFileBytes come to 768 KiB, so users never reach it.
+	// guard: uploads and stored files are checked against MaxFileBytes first, and six files of
+	// that size come to 768 KiB, so no save or stored brand reaches it.
 	MaxTotalBytes = 800 * 1024
 )
 

@@ -94,7 +94,8 @@ func TestRenderIndexDashboardKeepsRemotesPlaceholder(t *testing.T) {
 	}, pageData(t, page))
 }
 
-// Per UI, exercise PublicPath and favicon substitution on the checked-in built index.html.
+// Per UI, check that the built index.html serves its assets under PublicPathFor(ui), and favicon
+// substitution on it.
 func TestRenderIndexBuiltPages(t *testing.T) {
 	for _, tc := range []struct {
 		file         string
@@ -108,7 +109,8 @@ func TestRenderIndexBuiltPages(t *testing.T) {
 		t.Run(string(tc.ui), func(t *testing.T) {
 			built, err := os.ReadFile(tc.file)
 			require.NoError(t, err)
-			assert.Equal(t, tc.publicPath, PublicPathFor(tc.ui))
+			assert.Contains(t, string(built), `<link href="`+PublicPathFor(tc.ui)+tc.stockFavicon+`" rel="icon">`,
+				"the stock favicon sits under the UI's public path")
 			b := loadSample(t, tc.ui)
 			out, err := RenderIndex(built, b, tc.ui)
 			require.NoError(t, err)

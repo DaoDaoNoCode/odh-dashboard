@@ -208,7 +208,7 @@ describe('validateBrandingForm', () => {
       values({ productName: 'Acme', files: { logoLight: makeFile('a.svg', 801 * 1024) } }),
     );
     expect(tooMuch.logoLight).toBe('Light logo must be 128 KiB or smaller.');
-    expect(tooMuch.total).toBe('All files together must be 800 KiB or smaller.');
+    expect(tooMuch.total).toBeUndefined();
   });
 });
 

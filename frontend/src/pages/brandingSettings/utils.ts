@@ -165,11 +165,12 @@ export const validateBrandingForm = (
   let total = 0;
   BRANDING_SLOTS.forEach((slot) => {
     const file = values.files[slot];
-    setError(
-      slot,
-      (file && validateBrandingFile(slot, file)) || validateRequiredSlot(slot, values, stored),
-    );
-    total += getEffectiveFileSize(slot, values, stored) ?? 0;
+    const fileError = file && validateBrandingFile(slot, file);
+    setError(slot, fileError || validateRequiredSlot(slot, values, stored));
+    // A picked file with its own error is not counted: its slot already says what is wrong.
+    if (!fileError) {
+      total += getEffectiveFileSize(slot, values, stored) ?? 0;
+    }
   });
   setError('total', validateTotalFileSize(total));
   return errors;
