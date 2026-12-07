@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	k8s "github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repositories"
@@ -30,6 +32,8 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 )
@@ -73,11 +77,30 @@ func asNonAdmin(a *App) {
 }
 func onXKS(a *App) { a.config.PlatformType = config.PlatformXKS }
 
-// newBrandingFixture wires an OpenShift App with branding admin enabled; persistence uses a fake clientset
-// that bumps resourceVersion on ConfigMap create/update the way a real apiserver would.
+// testSettingsURL is the settings path of the default brand.
+const testSettingsURL = APIPathPrefix + APIVersion + "/branding/" + branding.DefaultBrand + "/settings"
+
+// fullGetVersion stands in for the metadata-only version read, which fake clientsets cannot
+// serve (they have no REST client). The real request is covered by the envtest test.
+type fullGetVersion struct {
+	repositories.BrandingSettingsStore
+}
+
+func (s fullGetVersion) Version(ctx context.Context, brand string) (string, error) {
+	stored, err := s.Get(ctx, brand)
+	if err != nil || stored == nil {
+		return "", err
+	}
+	return stored.ResourceVersion, nil
+}
+
+// newBrandingFixture wires an OpenShift App with branding admin enabled and the empty brand
+// ConfigMap the dashboard operator creates (resourceVersion 1). The fake clientset bumps
+// resourceVersion on ConfigMap create/update the way a real apiserver would. The same fake
+// serves the service account's reads and the caller's writes.
 func newBrandingFixture(t *testing.T, opts ...brandingOption) *brandingFixture {
 	t.Helper()
-	f := &brandingFixture{cs: fake.NewSimpleClientset(), logs: &bytes.Buffer{}}
+	f := &brandingFixture{cs: fake.NewSimpleClientset(emptyBrandCM("1")), logs: &bytes.Buffer{}}
 	var rv atomic.Int64
 	rv.Store(100)
 	bump := func(a k8stesting.Action) (bool, runtime.Object, error) {
@@ -96,17 +119,29 @@ func newBrandingFixture(t *testing.T, opts ...brandingOption) *brandingFixture {
 		a.config.EnableBrandingAdminAPI = true
 		a.config.Namespace = brandingNS
 		a.kubernetesClientFactory = &staticClientFactory{client: &brandingAdminClient{admin: true}}
-		a.repositories = repositories.NewRepositories(repositories.RepositoriesConfig{
+		repos := repositories.NewRepositories(repositories.RepositoriesConfig{
 			Platform:          config.PlatformOpenShift,
 			PlatformConfirmed: true,
 			SAClientset:       f.cs,
-			Namespace:         brandingNS,
+			CallerClients: func(context.Context) (kubernetes.Interface, dynamic.Interface, error) {
+				return f.cs, nil, nil
+			},
+			Namespace: brandingNS,
 		})
+		repos.BrandingSettings = fullGetVersion{repos.BrandingSettings}
+		a.repositories = repos
+		a.brands = newBrandLoader(branding.DefaultBrand, branding.UIDashboard, repos.BrandingSettings, nil, a.logger)
 	})
 	for _, o := range opts {
 		o(f.app)
 	}
 	return f
+}
+
+// withoutBrandConfigMap removes the ConfigMap the operator creates.
+func withoutBrandConfigMap(f *brandingFixture, t *testing.T) {
+	t.Helper()
+	require.NoError(t, f.cs.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("configmaps"), brandingNS, brandCMName))
 }
 
 func (f *brandingFixture) do(t *testing.T, req *http.Request) *httptest.ResponseRecorder {
@@ -118,7 +153,7 @@ func (f *brandingFixture) do(t *testing.T, req *http.Request) *httptest.Response
 
 func (f *brandingFixture) get(t *testing.T) (*httptest.ResponseRecorder, models.BrandingSettings) {
 	t.Helper()
-	rr := f.do(t, httptest.NewRequest(http.MethodGet, BrandingSettingsPath, nil))
+	rr := f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL, nil))
 	var body models.BrandingSettings
 	if rr.Code == http.StatusOK {
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -126,14 +161,19 @@ func (f *brandingFixture) get(t *testing.T) (*httptest.ResponseRecorder, models.
 	return rr, body
 }
 
+// seed replaces the brand ConfigMap (or adds another object) without recording an action.
 func (f *brandingFixture) seed(t *testing.T, cm *corev1.ConfigMap) {
 	t.Helper()
+	gvr := corev1.SchemeGroupVersion.WithResource("configmaps")
+	if err := f.cs.Tracker().Delete(gvr, cm.Namespace, cm.Name); err != nil && !k8serrors.IsNotFound(err) {
+		require.NoError(t, err)
+	}
 	require.NoError(t, f.cs.Tracker().Add(cm))
 }
 
 func (f *brandingFixture) settings(t *testing.T) *corev1.ConfigMap {
 	t.Helper()
-	cm, err := f.cs.CoreV1().ConfigMaps(brandingNS).Get(context.Background(), repositories.BrandingSettingsConfigMapName, metav1.GetOptions{})
+	cm, err := f.cs.CoreV1().ConfigMaps(brandingNS).Get(context.Background(), brandCMName, metav1.GetOptions{})
 	if k8serrors.IsNotFound(err) {
 		return nil
 	}
@@ -190,7 +230,7 @@ func saveRequest(t *testing.T, ifMatch string, fields [][2]string, files ...form
 		require.NoError(t, err)
 	}
 	require.NoError(t, mw.Close())
-	req := httptest.NewRequest(http.MethodPut, BrandingSettingsPath, &body)
+	req := httptest.NewRequest(http.MethodPut, testSettingsURL, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if ifMatch != "" {
 		req.Header.Set("If-Match", ifMatch)
@@ -206,29 +246,30 @@ func errorMessage(t *testing.T, rr *httptest.ResponseRecorder) (string, string) 
 	return e.Error.Code, e.Error.Message
 }
 
+var brandCMName = branding.ConfigMapName(branding.DefaultBrand)
+
 func settingsCM(rv string, annotations map[string]string, files map[string][]byte) *corev1.ConfigMap {
-	return &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: repositories.BrandingSettingsConfigMapName, Namespace: brandingNS,
-			ResourceVersion: rv, Annotations: annotations,
-		},
-		Data:       map[string]string{repositories.BrandingKeyProductName: "Acme"},
-		BinaryData: files,
-	}
+	cm := emptyBrandCM(rv)
+	cm.Annotations = annotations
+	cm.Data = map[string]string{branding.KeyProductName: "Acme"}
+	cm.BinaryData = files
+	return cm
 }
 
-func generatedCM(annotations map[string]string) *corev1.ConfigMap {
+// emptyBrandCM is the brand ConfigMap as the dashboard operator creates it.
+func emptyBrandCM(rv string) *corev1.ConfigMap {
 	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Name: repositories.BrandingGeneratedConfigMapName, Namespace: brandingNS, Annotations: annotations,
+		Name: brandCMName, Namespace: brandingNS, ResourceVersion: rv,
+		Labels: map[string]string{branding.BrandLabel: branding.DefaultBrand},
 	}}
 }
 
 func allBrandingRequests(t *testing.T) []*http.Request {
 	return []*http.Request{
-		httptest.NewRequest(http.MethodGet, BrandingSettingsPath, nil),
+		httptest.NewRequest(http.MethodGet, testSettingsURL, nil),
 		saveRequest(t, "", [][2]string{{"productName", "Acme"}}),
-		httptest.NewRequest(http.MethodDelete, BrandingSettingsPath, nil),
-		httptest.NewRequest(http.MethodGet, BrandingSettingsPath+"/files/logoLight", nil),
+		httptest.NewRequest(http.MethodDelete, testSettingsURL, nil),
+		httptest.NewRequest(http.MethodGet, testSettingsURL+"/files/logoLight", nil),
 	}
 }
 
@@ -264,15 +305,39 @@ func TestBrandingAPI_GetNone(t *testing.T) {
 	rr, body := f.get(t)
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	assert.Equal(t, models.BrandingSettings{
-		Files:  map[string]models.BrandingFile{},
-		Status: models.BrandingStatus{State: models.BrandingStateNone},
-	}, body)
+		Files:           map[string]models.BrandingFile{},
+		ResourceVersion: "1",
+		Status:          models.BrandingStatus{State: models.BrandingStateNone},
+	}, body, "the operator's empty ConfigMap is no brand")
 	assert.Contains(t, rr.Body.String(), `"files":{}`, "an empty object, not null")
 }
 
-func TestBrandingAPI_SaveCreatesWithOneWrite(t *testing.T) {
+func TestBrandingAPI_GetWithoutConfigMap(t *testing.T) {
 	f := newBrandingFixture(t)
-	rr := f.do(t, saveRequest(t, "", [][2]string{
+	withoutBrandConfigMap(f, t)
+	rr, body := f.get(t)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Empty(t, body.ResourceVersion)
+	assert.Equal(t, models.BrandingStateNone, body.Status.State)
+}
+
+func TestBrandingAPI_UnknownBrandIsNotFound(t *testing.T) {
+	f := newBrandingFixture(t)
+	base := APIPathPrefix + APIVersion + "/branding/acme/settings"
+	for _, req := range []*http.Request{
+		httptest.NewRequest(http.MethodGet, base, nil),
+		httptest.NewRequest(http.MethodDelete, base, nil),
+		httptest.NewRequest(http.MethodGet, base+"/files/logoLight", nil),
+		httptest.NewRequest(http.MethodGet, APIPathPrefix+APIVersion+"/branding/acme", nil),
+	} {
+		assert.Equal(t, http.StatusNotFound, f.do(t, req).Code, "%s %s", req.Method, req.URL.Path)
+	}
+	assert.Empty(t, f.cs.Actions())
+}
+
+func TestBrandingAPI_SaveIsOneWriteAndLiveAtOnce(t *testing.T) {
+	f := newBrandingFixture(t)
+	rr := f.do(t, saveRequest(t, "1", [][2]string{
 		{"productName", "  Acme AI Cloud "},
 		{"portalName", "Acme Portal"},
 		{"aboutText", "Line one\r\nLine two"},
@@ -280,7 +345,7 @@ func TestBrandingAPI_SaveCreatesWithOneWrite(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 
 	require.Len(t, f.writes(), 1, "a save is exactly one ConfigMap write")
-	assert.Equal(t, "create", f.writes()[0].GetVerb())
+	assert.Equal(t, "update", f.writes()[0].GetVerb(), "the operator created the ConfigMap; core-bff only updates it")
 
 	var body models.BrandingSettings
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -290,7 +355,9 @@ func TestBrandingAPI_SaveCreatesWithOneWrite(t *testing.T) {
 	assert.Equal(t, brandingUser, body.ChangedBy)
 	assert.NotEmpty(t, body.ChangedAt)
 	assert.NotEmpty(t, body.ResourceVersion)
-	assert.Equal(t, models.BrandingStatePending, body.Status.State)
+	assert.Equal(t, models.BrandingStateLive, body.Status.State, "the replica that saved serves the brand at once")
+	assert.Equal(t, body.ResourceVersion, f.app.brands.current().version)
+	assert.Equal(t, "Acme AI Cloud", f.app.brands.current().brand.Name)
 	sum := sha256.Sum256([]byte(testLogoSVG))
 	assert.Equal(t, models.BrandingFile{
 		Key: "logo-light.svg", ContentType: "image/svg+xml", Size: len(testLogoSVG), SHA256: hex.EncodeToString(sum[:]),
@@ -304,6 +371,7 @@ func TestBrandingAPI_SaveCreatesWithOneWrite(t *testing.T) {
 	cm := f.settings(t)
 	require.NotNil(t, cm)
 	assert.Equal(t, brandingUser, cm.Annotations[repositories.BrandingChangedByAnnotation])
+	assert.Equal(t, branding.DefaultBrand, cm.Labels[branding.BrandLabel], "the operator's label stays")
 
 	logs := f.changeLogs(t)
 	require.Len(t, logs, 1, "one log line per change")
@@ -377,7 +445,7 @@ func TestBrandingAPI_ValidationErrors(t *testing.T) {
 	}
 }
 
-// The operator blocks a dark logo without a light counterpart; after merging uploads, removals, and
+// core-bff's load refuses a dark logo without a light counterpart; after merging uploads, removals, and
 // stored files, this layer rejects any save that would still leave an unpaired dark logo.
 func TestBrandingAPI_DarkLogoNeedsLightLogo(t *testing.T) {
 	svg := []byte(testLogoSVG)
@@ -481,8 +549,8 @@ func TestBrandingAPI_LogoPairsThatSave(t *testing.T) {
 	}
 }
 
-// Files kept from storage are validated like new uploads, so invalid blobs written into the settings
-// ConfigMap outside the dashboard fail here rather than relying on the operator alone.
+// Files kept from storage are validated like new uploads, so invalid blobs written into the brand
+// ConfigMap outside the dashboard fail here, not only when core-bff loads the brand.
 func TestBrandingAPI_StoredFilesAreChecked(t *testing.T) {
 	svg := []byte(testLogoSVG)
 	for _, tc := range []struct {
@@ -591,7 +659,7 @@ func TestBrandingAPI_BodyTooLarge(t *testing.T) {
 	assert.Equal(t, "REQUEST_ENTITY_TOO_LARGE", code)
 
 	// Chunked requests without Content-Length are still bounded by the read limit.
-	req := httptest.NewRequest(http.MethodPut, BrandingSettingsPath,
+	req := httptest.NewRequest(http.MethodPut, testSettingsURL,
 		io.MultiReader(bytes.NewReader(bytes.Repeat([]byte("preamble line\r\n"), maxBrandingRequestBytes/10)), strings.NewReader("--b\r\n")))
 	req.ContentLength = -1
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=b")
@@ -602,7 +670,7 @@ func TestBrandingAPI_BodyTooLarge(t *testing.T) {
 
 func TestBrandingAPI_NotMultipart(t *testing.T) {
 	f := newBrandingFixture(t)
-	req := httptest.NewRequest(http.MethodPut, BrandingSettingsPath, strings.NewReader(`{"productName":"Acme"}`))
+	req := httptest.NewRequest(http.MethodPut, testSettingsURL, strings.NewReader(`{"productName":"Acme"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rr := f.do(t, req)
 	assert.Equal(t, http.StatusUnsupportedMediaType, rr.Code)
@@ -628,11 +696,19 @@ func TestBrandingAPI_IfMatch(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 }
 
-func TestBrandingAPI_IfMatchWithoutSettings(t *testing.T) {
+func TestBrandingAPI_WithoutTheOperatorsConfigMap(t *testing.T) {
 	f := newBrandingFixture(t)
+	withoutBrandConfigMap(f, t)
 	rr := f.do(t, saveRequest(t, "7", [][2]string{{"productName", "Acme"}}))
-	assert.Equal(t, http.StatusConflict, rr.Code, "the settings the client loaded are gone")
-	assert.Empty(t, f.writes())
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	code, msg := errorMessage(t, rr)
+	assert.Equal(t, "CONFLICT", code)
+	assert.Equal(t, "the brand settings are not set up yet; the dashboard operator creates them", msg)
+
+	req := httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
+	req.Header.Set("If-Match", "7")
+	assert.Equal(t, http.StatusConflict, f.do(t, req).Code)
+	assert.Empty(t, f.writes(), "core-bff never creates the brand ConfigMap")
 }
 
 func TestBrandingAPI_ManagedExternally(t *testing.T) {
@@ -647,31 +723,37 @@ func TestBrandingAPI_ManagedExternally(t *testing.T) {
 	_, msg := errorMessage(t, rr)
 	assert.Contains(t, msg, "managed outside the dashboard")
 
-	req := httptest.NewRequest(http.MethodDelete, BrandingSettingsPath, nil)
+	req := httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
 	req.Header.Set("If-Match", "7")
 	assert.Equal(t, http.StatusConflict, f.do(t, req).Code)
 	assert.Empty(t, f.writes())
 }
 
-func TestBrandingAPI_DeleteResets(t *testing.T) {
+func TestBrandingAPI_DeleteResetsToEmpty(t *testing.T) {
 	f := newBrandingFixture(t)
 	f.seed(t, settingsCM("7", nil, map[string][]byte{"logo-light.svg": []byte(testLogoSVG)}))
+	_, body := f.get(t)
+	require.Equal(t, models.BrandingStateLive, body.Status.State)
+	require.NotNil(t, f.app.brands.current().brand)
 
-	req := httptest.NewRequest(http.MethodDelete, BrandingSettingsPath, nil)
+	req := httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
 	req.Header.Set("If-Match", "6")
 	assert.Equal(t, http.StatusConflict, f.do(t, req).Code, "stale")
 
-	req = httptest.NewRequest(http.MethodDelete, BrandingSettingsPath, nil)
+	req = httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
 	req.Header.Set("If-Match", "7")
 	rr := f.do(t, req)
 	require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
-	assert.Nil(t, f.settings(t))
+	cm := f.settings(t)
+	require.NotNil(t, cm, "reset never deletes the ConfigMap")
+	assert.Empty(t, cm.Data)
+	assert.Empty(t, cm.BinaryData)
+	assert.Equal(t, branding.DefaultBrand, cm.Labels[branding.BrandLabel])
 	require.Len(t, f.writes(), 1)
-	del := f.writes()[0].(k8stesting.DeleteActionImpl)
-	require.NotNil(t, del.DeleteOptions.Preconditions)
-	assert.Equal(t, "7", *del.DeleteOptions.Preconditions.ResourceVersion)
+	assert.Equal(t, "update", f.writes()[0].GetVerb())
+	assert.Nil(t, f.app.brands.current().brand, "the replica that reset serves the default page at once")
 
-	_, body := f.get(t)
+	_, body = f.get(t)
 	assert.Equal(t, models.BrandingStateNone, body.Status.State)
 
 	logs := f.changeLogs(t)
@@ -679,8 +761,11 @@ func TestBrandingAPI_DeleteResets(t *testing.T) {
 	assert.Equal(t, "branding.reset", logs[0]["action"])
 	assert.Equal(t, brandingUser, logs[0]["user"])
 
-	rr = f.do(t, httptest.NewRequest(http.MethodDelete, BrandingSettingsPath, nil))
-	assert.Equal(t, http.StatusNoContent, rr.Code, "resetting when nothing is stored is a no-op")
+	req = httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
+	req.Header.Set("If-Match", body.ResourceVersion)
+	rr = f.do(t, req)
+	assert.Equal(t, http.StatusNoContent, rr.Code, "resetting an empty brand is a no-op")
+	assert.Len(t, f.writes(), 1, "nothing written")
 	assert.Len(t, f.changeLogs(t), 1, "no change, no change log")
 }
 
@@ -692,7 +777,7 @@ func TestBrandingAPI_FileHeaders(t *testing.T) {
 		{"logoLight", "image/svg+xml", testLogoSVG},
 		{"favicon", "image/x-icon", string([]byte{0, 0, 1, 0, 9})},
 	} {
-		rr := f.do(t, httptest.NewRequest(http.MethodGet, BrandingSettingsPath+"/files/"+tc.slot, nil))
+		rr := f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL+"/files/"+tc.slot, nil))
 		require.Equal(t, http.StatusOK, rr.Code, tc.slot)
 		assert.Equal(t, tc.body, rr.Body.String())
 		h := rr.Header()
@@ -703,62 +788,103 @@ func TestBrandingAPI_FileHeaders(t *testing.T) {
 		assert.Contains(t, h.Get("Cache-Control"), "no-store")
 	}
 	for _, slot := range []string{"logoDark", "background", "logo-light.svg", "..%2Fsecret"} {
-		rr := f.do(t, httptest.NewRequest(http.MethodGet, BrandingSettingsPath+"/files/"+slot, nil))
+		rr := f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL+"/files/"+slot, nil))
 		assert.Equal(t, http.StatusNotFound, rr.Code, slot)
 	}
 }
 
 func TestBrandingAPI_FileWithoutSettingsIsNotFound(t *testing.T) {
 	f := newBrandingFixture(t)
-	rr := f.do(t, httptest.NewRequest(http.MethodGet, BrandingSettingsPath+"/files/logoLight", nil))
+	rr := f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL+"/files/logoLight", nil))
 	assert.Equal(t, http.StatusNotFound, rr.Code)
 }
 
-func TestBrandingAPI_StatusFromGeneratedConfigMap(t *testing.T) {
-	ann := func(source, status, statusVersion, msg string) map[string]string {
-		return map[string]string{
-			repositories.BrandingSourceVersionAnnotation: source,
-			repositories.BrandingStatusAnnotation:        status,
-			repositories.BrandingStatusVersionAnnotation: statusVersion,
-			repositories.BrandingStatusMessageAnnotation: msg,
-		}
-	}
-	for _, tc := range []struct {
-		name      string
-		settings  bool
-		generated map[string]string
-		want      models.BrandingStatus
-	}{
-		{"none", false, ann("7", "Applied", "7", ""), models.BrandingStatus{State: "None"}},
-		{"pending without generated", true, nil, models.BrandingStatus{State: "Pending"}},
-		{"pending older applied", true, ann("5", "Applied", "5", ""), models.BrandingStatus{State: "Pending"}},
-		{"applied", true, ann("7", "Applied", "7", ""), models.BrandingStatus{State: "Applied"}},
-		{"invalid", true, ann("5", "Invalid", "7", "favicon.svg is not an accepted SVG"),
-			models.BrandingStatus{State: "Invalid", Message: "favicon.svg is not an accepted SVG"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newBrandingFixture(t)
-			if tc.settings {
-				f.seed(t, settingsCM("7", nil, nil))
-			}
-			if tc.generated != nil {
-				f.seed(t, generatedCM(tc.generated))
-			}
-			rr, body := f.get(t)
-			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-			assert.Equal(t, tc.want, body.Status)
-		})
-	}
+// The status is this core-bff's own load of the stored brand.
+func TestBrandingAPI_StatusFromThisCoreBffsLoad(t *testing.T) {
+	f := newBrandingFixture(t)
+	_, body := f.get(t)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateNone}, body.Status)
+
+	f.seed(t, settingsCM("7", nil, map[string][]byte{"logo-light.svg": []byte(testLogoSVG)}))
+	_, body = f.get(t)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLive}, body.Status, "GET reads a version the loader has not seen")
+
+	// Written past the API: a script in the light logo.
+	f.seed(t, settingsCM("8", nil, map[string][]byte{"logo-light.svg": []byte(scriptLogo)}))
+	_, body = f.get(t)
+	assert.Equal(t, models.BrandingStateInvalid, body.Status.State)
+	assert.Equal(t, `logoLight: the stored file "logo-light.svg" is not accepted: it is not an accepted SVG `+
+		`(logos may not contain scripts, event handlers, external references or style blocks)`, body.Status.Message)
+	assert.NotContains(t, body.Status.Message, "alert", "stored content is never echoed")
+	v := f.app.brands.current()
+	assert.Equal(t, "7", v.version, "the last good brand stays served")
+	require.NotNil(t, v.brand)
+	assert.Equal(t, "Acme", v.brand.Name)
+}
+
+// When the read fails, the page says the brand is loading rather than guessing.
+func TestBrandingAPI_StatusWhenTheLoaderCannotRead(t *testing.T) {
+	f := newBrandingFixture(t)
+	f.seed(t, settingsCM("7", nil, nil))
+	f.app.brands.store = failingVersion{f.app.repositories.BrandingSettings}
+	_, body := f.get(t)
+	assert.Equal(t, models.BrandingStatus{State: models.BrandingStateLoading}, body.Status)
+}
+
+type failingVersion struct {
+	repositories.BrandingSettingsStore
+}
+
+func (failingVersion) Version(context.Context, string) (string, error) {
+	return "", errors.New("API down")
 }
 
 // When the cluster client returns Forbidden, the handler maps it to HTTP 403 per the shared error shape.
 func TestBrandingAPI_KubernetesForbiddenIs403(t *testing.T) {
 	f := newBrandingFixture(t)
 	f.cs.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, k8serrors.NewForbidden(corev1.Resource("configmaps"), repositories.BrandingSettingsConfigMapName, errors.New("denied"))
+		return true, nil, k8serrors.NewForbidden(corev1.Resource("configmaps"), brandCMName, errors.New("denied"))
 	})
 	rr, _ := f.get(t)
 	assert.Equal(t, http.StatusForbidden, rr.Code)
+}
+
+// A save or reset runs with the caller's own token; when Kubernetes refuses it, the page gets a
+// message it can show as it is.
+func TestBrandingAPI_CallerNotAllowedToWrite(t *testing.T) {
+	f := newBrandingFixture(t)
+	f.cs.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, k8serrors.NewForbidden(corev1.Resource("configmaps"), brandCMName, errors.New("RBAC: secret detail"))
+	})
+	rr := f.do(t, saveRequest(t, "1", [][2]string{{"productName", "Acme"}}))
+	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	code, msg := errorMessage(t, rr)
+	assert.Equal(t, "FORBIDDEN", code)
+	assert.Equal(t, "your account is not allowed to change the brand settings", msg)
+
+	f.seed(t, settingsCM("7", nil, nil))
+	req := httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
+	req.Header.Set("If-Match", "7")
+	rr = f.do(t, req)
+	require.Equal(t, http.StatusForbidden, rr.Code)
+	_, msg = errorMessage(t, rr)
+	assert.Equal(t, "your account is not allowed to change the brand settings", msg)
+	assert.Empty(t, f.changeLogs(t))
+}
+
+// No caller credential means no write; there is no service-account fallback.
+func TestBrandingAPI_WriteWithoutCallerIdentity(t *testing.T) {
+	f := newBrandingFixture(t)
+	repos := repositories.NewRepositories(repositories.RepositoriesConfig{
+		Platform: config.PlatformOpenShift, PlatformConfirmed: true, SAClientset: f.cs, Namespace: brandingNS,
+		CallerClients: func(context.Context) (kubernetes.Interface, dynamic.Interface, error) {
+			return nil, nil, fmt.Errorf("no caller identity on the request: %w", httpcontract.ErrIdentityUnresolved)
+		},
+	})
+	f.app.repositories = repos
+	rr := f.do(t, saveRequest(t, "1", [][2]string{{"productName", "Acme"}}))
+	assert.Equal(t, http.StatusUnauthorized, rr.Code, rr.Body.String())
+	assert.Empty(t, f.writes())
 }
 
 // fromFileCM mirrors `oc create configmap --from-file` as documented in docs/branding.md: the SVG
@@ -781,7 +907,7 @@ func TestBrandingAPI_FilesUnderDataAreListedAndServed(t *testing.T) {
 	require.Contains(t, body.Files, "favicon")
 	assert.Equal(t, "favicon.png", body.Files["favicon"].Key)
 
-	rr = f.do(t, httptest.NewRequest(http.MethodGet, BrandingSettingsPath+"/files/logoLight", nil))
+	rr = f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL+"/files/logoLight", nil))
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.Equal(t, testLogoSVG, rr.Body.String())
 }

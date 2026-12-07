@@ -1,7 +1,7 @@
 package api
 
 // RHAISTRAT-3163 POC: HTTP handlers for admin branding (Settings > Branding).
-// registerBrandingAdminRoutes wires the paths; BrandingSettingsStore holds persisted data.
+// registerBrandingRoutes wires the paths; BrandingSettingsStore reads and writes the brand ConfigMap.
 //
 // BFF errors use stable copy that identifies fields only. User-supplied names, filenames, and
 // SVG bodies are omitted from responses per the error contract.
@@ -14,7 +14,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
-	"path"
 	"strconv"
 	"strings"
 
@@ -57,36 +56,74 @@ var errBrandingTooLarge = &brandingRequestError{
 	status: http.StatusRequestEntityTooLarge, message: "the request is larger than 1 MiB",
 }
 
-// GetBrandingSettingsHandler responds with current branding configuration and rollout status.
-func (app *App) GetBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
-	snap, err := app.repositories.BrandingSettings.Get(r.Context())
+// brandParam returns the {brand} path value, or answers 404 when no such brand exists.
+func (app *App) brandParam(w http.ResponseWriter, r *http.Request, ps httprouter.Params) (string, bool) {
+	brand := ps.ByName("brand")
+	if !branding.Known(brand) {
+		app.notFoundResponse(w, r)
+		return "", false
+	}
+	return brand, true
+}
+
+// brandingStatus says whether this core-bff serves stored. When its loader has not read that
+// version yet, it reads it now, so the page shows the result of the load right away.
+func (app *App) brandingStatus(r *http.Request, brand string, stored *repositories.StoredBranding) models.BrandingStatus {
+	version := ""
+	if stored != nil {
+		version = stored.ResourceVersion
+	}
+	l := app.brandLoaderFor(brand)
+	if l == nil {
+		if stored.Empty() {
+			return models.BrandingStatus{State: models.BrandingStateNone}
+		}
+		return models.BrandingStatus{State: models.BrandingStateLoading}
+	}
+	if cur := l.current(); !cur.loaded || cur.seen != version {
+		if err := l.refresh(r.Context()); err != nil {
+			httpcontract.Log(app.logger, r).Warn("brand read failed", "brand", brand, "error", err)
+		}
+	}
+	return l.status(version, stored.Empty())
+}
+
+// GetBrandingSettingsHandler responds with the stored brand and whether this core-bff serves it.
+func (app *App) GetBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	brand, ok := app.brandParam(w, r, ps)
+	if !ok {
+		return
+	}
+	stored, err := app.repositories.BrandingSettings.Get(r.Context(), brand)
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
-	if err := app.WriteJSON(w, http.StatusOK, brandingSettingsResponse(snap), nil); err != nil {
-		app.serverErrorResponse(w, r, err)
-	}
+	app.writeBrandingSettings(w, r, stored, app.brandingStatus(r, brand, stored))
 }
 
 // GetBrandingSettingsFileHandler streams one slot's bytes using public brand asset headers
 // without cache directives.
 func (app *App) GetBrandingSettingsFileHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	brand, ok := app.brandParam(w, r, ps)
+	if !ok {
+		return
+	}
 	slot, ok := branding.SlotByFormName(ps.ByName("slot"))
 	if !ok {
 		app.notFoundResponse(w, r)
 		return
 	}
-	snap, err := app.repositories.BrandingSettings.Get(r.Context())
+	stored, err := app.repositories.BrandingSettings.Get(r.Context(), brand)
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
-	if snap.Settings == nil {
+	if stored == nil {
 		app.notFoundResponse(w, r)
 		return
 	}
-	key, data, ok := slotFile(snap.Settings.Files, slot)
+	key, data, ok := slotFile(stored.Files, slot)
 	contentType, typeOK := branding.ContentTypeFor(key)
 	if !ok || !typeOK {
 		app.notFoundResponse(w, r)
@@ -102,9 +139,14 @@ func (app *App) GetBrandingSettingsFileHandler(w http.ResponseWriter, r *http.Re
 	_, _ = w.Write(data) //nolint:gosec // G705: content type derived from key is allow-listed; nosniff and sandbox CSP apply.
 }
 
-// SaveBrandingSettingsHandler checks multipart input and persists branding via a single
-// ConfigMap update.
-func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+// SaveBrandingSettingsHandler checks multipart input and saves the brand with one ConfigMap
+// update made with the caller's token. This core-bff serves the saved brand at once; the others
+// pick it up on their next poll.
+func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	brand, ok := app.brandParam(w, r, ps)
+	if !ok {
+		return
+	}
 	if r.ContentLength > maxBrandingRequestBytes {
 		app.brandingFailure(w, r, errBrandingTooLarge)
 		return
@@ -117,24 +159,24 @@ func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Reque
 	}
 
 	store := app.repositories.BrandingSettings
-	current, err := store.Get(r.Context())
+	current, err := store.Get(r.Context(), brand)
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
-	var currentFiles map[string][]byte
-	if current.Settings != nil {
-		currentFiles = current.Settings.Files
+	if current == nil {
+		app.brandingFailure(w, r, repositories.ErrBrandingNotSetUp)
+		return
 	}
 	content := repositories.BrandingContent{
 		ProductName: form.productName,
 		PortalName:  form.portalName,
 		AboutText:   form.aboutText,
-		Files:       mergeBrandingFiles(currentFiles, form),
+		Files:       mergeBrandingFiles(current.Files, form),
 	}
-	// The merged brand is checked in the operator's order (each file, the total, the logo pairs),
-	// so a save the operator would refuse is refused here with the same first problem.
-	if err := checkStoredBrandingFiles(currentFiles, form); err != nil {
+	// The merged brand is checked in the order core-bff's load uses (each file, the total, the
+	// logo pairs), so a save that the load would refuse is refused here with the same first problem.
+	if err := checkStoredBrandingFiles(current.Files, form); err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
@@ -152,31 +194,41 @@ func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Reque
 		app.serverErrorResponse(w, r, err)
 		return
 	}
-	snap, err := store.Save(r.Context(), content, username, brandingIfMatch(r))
+	saved, err := store.Save(r.Context(), brand, content, username, brandingIfMatch(r))
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
 	app.logBrandingChange(r, username, brandingActionSave, &content)
-	if err := app.WriteJSON(w, http.StatusOK, brandingSettingsResponse(snap), nil); err != nil {
-		app.serverErrorResponse(w, r, err)
+	if l := app.brandLoaderFor(brand); l != nil {
+		l.apply(saved)
 	}
+	app.writeBrandingSettings(w, r, saved, app.brandingStatus(r, brand, saved))
 }
 
-// ResetBrandingSettingsHandler removes saved branding and restores platform defaults.
-func (app *App) ResetBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
+// ResetBrandingSettingsHandler writes the brand ConfigMap back to empty with the caller's token;
+// the UIs return to their default look. The ConfigMap is not deleted.
+func (app *App) ResetBrandingSettingsHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	brand, ok := app.brandParam(w, r, ps)
+	if !ok {
+		return
+	}
 	username, err := app.brandingUsername(r)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
-	deleted, err := app.repositories.BrandingSettings.Delete(r.Context(), brandingIfMatch(r))
+	ifMatch := brandingIfMatch(r)
+	reset, err := app.repositories.BrandingSettings.Reset(r.Context(), brand, username, ifMatch)
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
-	if deleted {
+	if reset.ResourceVersion != ifMatch {
 		app.logBrandingChange(r, username, brandingActionReset, nil)
+	}
+	if l := app.brandLoaderFor(brand); l != nil {
+		l.apply(reset)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -194,7 +246,11 @@ func (app *App) brandingFailure(w http.ResponseWriter, r *http.Request, err erro
 				repositories.BrandingManagedExternallyAnnotation+"); change them where they are managed")
 	case errors.Is(err, repositories.ErrBrandingIfMatchRequired):
 		app.brandingError(w, r, http.StatusConflict,
-			"branding settings exist: send If-Match with the resourceVersion you loaded; reload them and try again")
+			"send If-Match with the resourceVersion you loaded; reload the branding settings and try again")
+	case errors.Is(err, repositories.ErrBrandingNotSetUp):
+		app.brandingError(w, r, http.StatusConflict, repositories.ErrBrandingNotSetUp.Error())
+	case errors.Is(err, repositories.ErrBrandingWriteForbidden):
+		app.brandingError(w, r, http.StatusForbidden, repositories.ErrBrandingWriteForbidden.Error())
 	case errors.Is(err, repositories.ErrBrandingStale):
 		app.brandingError(w, r, http.StatusConflict,
 			"the branding settings were changed since they were loaded; reload them and try again")
@@ -429,9 +485,9 @@ func mergeBrandingFiles(current map[string][]byte, form *brandingForm) map[strin
 	return out
 }
 
-// checkStoredBrandingFiles runs the upload checks over the stored files a save carries over
+// checkStoredBrandingFiles runs the load checks over the stored files a save carries over
 // unchanged; uploads were checked while parsing and removed slots drop out. A stored file can be
-// bad when the settings ConfigMap was edited outside the dashboard.
+// bad when the brand ConfigMap was edited outside the dashboard.
 func checkStoredBrandingFiles(current map[string][]byte, form *brandingForm) error {
 	for _, slot := range branding.Slots {
 		if _, uploaded := form.uploads[slot.FormName]; uploaded || form.removes[slot.FormName] {
@@ -441,47 +497,18 @@ func checkStoredBrandingFiles(current map[string][]byte, form *brandingForm) err
 		if !ok {
 			continue
 		}
-		reason := ""
-		checkErr := branding.CheckFile(key, data, slot.Favicon)
-		switch {
-		case len(data) == 0 || len(data) > branding.MaxFileBytes:
-			reason = fmt.Sprintf("it must be 1 to %d bytes (128 KiB)", branding.MaxFileBytes)
-		case checkErr != nil:
-			reason = storedFileCheckMessage(path.Ext(key), checkErr)
-		default:
-			continue
+		if problem := branding.StoredFileProblem(key, data, slot.Favicon); problem != "" {
+			return brandingBadRequest("%s: the stored file %q is not accepted: %s; upload a new one or remove it",
+				slot.FormName, key, problem)
 		}
-		return brandingBadRequest("%s: the stored file %q is not accepted: %s; upload a new one or remove it",
-			slot.FormName, key, reason)
 	}
 	return nil
 }
 
-// storedFileCheckMessage is fileCheckMessage for a stored file; CheckFile diagnostics stay out
-// for the same reason, apart from a branding.SVGRefusal.
-func storedFileCheckMessage(ext string, err error) string {
-	if refusal, ok := errors.AsType[branding.SVGRefusal](err); ok {
-		return "it is not an accepted SVG: " + string(refusal)
-	}
-	switch ext {
-	case ".png":
-		return "it is not a PNG image"
-	case ".ico":
-		return "it is not an ICO icon"
-	default:
-		return "it is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks)"
-	}
-}
-
-// brandingLogoPairs lists light and dark logo slots. The UIs show the light logo on dark themes
-// when no dark one is set but have no fallback the other way, so the operator refuses a dark logo
-// without its light logo.
-var brandingLogoPairs = [][2]string{{"logoLight", "logoDark"}, {"portalLogoLight", "portalLogoDark"}}
-
 // checkBrandingLogoPairs refuses a merged brand with a dark logo but no light logo. The message
 // names the light slot, because that is where the admin adds the missing file.
 func checkBrandingLogoPairs(files map[string][]byte) error {
-	for _, pair := range brandingLogoPairs {
+	for _, pair := range branding.LogoPairs {
 		light, _ := branding.SlotByFormName(pair[0])
 		dark, _ := branding.SlotByFormName(pair[1])
 		_, _, hasLight := slotFile(files, light)
@@ -515,9 +542,14 @@ func slotFile(files map[string][]byte, slot branding.Slot) (string, []byte, bool
 	return "", nil, false
 }
 
-func brandingSettingsResponse(snap *repositories.BrandingSnapshot) models.BrandingSettings {
-	out := models.BrandingSettings{Files: map[string]models.BrandingFile{}, Status: snap.Status}
-	s := snap.Settings
+func (app *App) writeBrandingSettings(w http.ResponseWriter, r *http.Request, stored *repositories.StoredBranding, status models.BrandingStatus) {
+	if err := app.WriteJSON(w, http.StatusOK, brandingSettingsResponse(stored, status), nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
+}
+
+func brandingSettingsResponse(s *repositories.StoredBranding, status models.BrandingStatus) models.BrandingSettings {
+	out := models.BrandingSettings{Files: map[string]models.BrandingFile{}, Status: status}
 	if s == nil {
 		return out
 	}

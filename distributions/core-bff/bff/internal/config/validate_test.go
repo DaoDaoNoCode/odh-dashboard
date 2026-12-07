@@ -691,3 +691,23 @@ func TestValidate_AuthTokenHeaderMustBeAbleToCarryAToken(t *testing.T) {
 	cfg.AuthTokenPrefix = "Bearer "
 	require.NoError(t, cfg.Validate(TLSFiles{}))
 }
+
+// RHAISTRAT-3163 POC.
+func TestValidate_Branding(t *testing.T) {
+	for _, ui := range []string{"", "dashboard", "portal"} {
+		cfg := productionConfig()
+		cfg.BrandingUI = ui
+		assert.NoError(t, cfg.Validate(TLSFiles{}), ui)
+	}
+	cfg := productionConfig()
+	cfg.BrandingUI = "Dashboard"
+	err := cfg.Validate(TLSFiles{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BRANDING_UI/--branding-ui is not a supported value")
+
+	cfg = productionConfig()
+	cfg.BrandingNamespace = "Not_A_Namespace"
+	err = cfg.Validate(TLSFiles{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "BRANDING_NAMESPACE/--branding-namespace")
+}

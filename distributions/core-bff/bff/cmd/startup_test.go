@@ -35,7 +35,7 @@ func isolateEnv(t *testing.T) {
 		"ALLOWED_ORIGINS", "BUNDLE_PATHS", "AUTH_METHOD", "AUTH_TOKEN_HEADER", "AUTH_TOKEN_PREFIX", "AUTH_TOKEN_HEADERS",
 		"INSECURE_SKIP_VERIFY", "ODH_PLATFORM_TYPE", "ADMISSION_MODE", "NAMESPACE", "POD_NAMESPACE", "OC_PROJECT",
 		"OPERATOR_NAMESPACE", "WORKBENCH_NAMESPACE", "DASHBOARD_CONFIG_NAME", "ENABLED_APPS_CM",
-		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST", "BRANDING_DIR", "ENABLE_BRANDING_ADMIN_API",
+		"MF_REMOTES_CONFIG", "DEV_USER", "DEV_GROUPS", "MODEL_SERVING_HOST", "BRANDING_UI", "BRANDING_NAMESPACE", "ENABLE_BRANDING_ADMIN_API",
 		"PROMETHEUS_HOST", "PROMETHEUS_NAMESPACE", "PROMETHEUS_INSTANCE", "PROMETHEUS_PORT",
 	} {
 		t.Setenv(name, "")
@@ -788,4 +788,29 @@ func TestParseStartupConfig_EnableBrandingAdminAPI(t *testing.T) {
 	sc, err = parse(t, "--enable-branding-admin-api=false")
 	require.NoError(t, err)
 	assert.False(t, sc.Env.EnableBrandingAdminAPI, "the flag wins over the environment")
+}
+
+// RHAISTRAT-3163 POC: the UI whose brand core-bff serves, and the namespace of the brand
+// ConfigMaps, come from a flag or the environment.
+func TestParseStartupConfig_Branding(t *testing.T) {
+	isolateEnv(t)
+	sc, err := parse(t)
+	require.NoError(t, err)
+	assert.Empty(t, sc.Env.BrandingUI, "no branding by default")
+	assert.Empty(t, sc.Env.BrandingNamespace, "empty means the applications namespace")
+
+	isolateEnv(t)
+	t.Setenv("BRANDING_UI", "portal")
+	t.Setenv("BRANDING_NAMESPACE", "brands")
+	sc, err = parse(t)
+	require.NoError(t, err)
+	assert.Equal(t, "portal", sc.Env.BrandingUI)
+	assert.Equal(t, "brands", sc.Env.BrandingNamespace)
+
+	isolateEnv(t)
+	t.Setenv("BRANDING_UI", "portal")
+	sc, err = parse(t, "--branding-ui=dashboard", "--branding-namespace=other")
+	require.NoError(t, err)
+	assert.Equal(t, "dashboard", sc.Env.BrandingUI, "the flag wins over the environment")
+	assert.Equal(t, "other", sc.Env.BrandingNamespace)
 }

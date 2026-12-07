@@ -937,31 +937,77 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
-  # BRANDING SETTINGS ENDPOINTS (RHAISTRAT-3163 POC)
+  # BRANDING ROUTES (RHAISTRAT-3163 POC)
   # =============================================================================
 
-  /api/v1/branding:
-    summary: Dashboard branding settings (admin)
+  /api/v1/branding/{brand}:
+    summary: Active brand for this UI instance
     description: >-
-      RHAISTRAT-3163 proof of concept. Reads and writes the brand a dashboard administrator sets on
-      Settings > Branding. The brand is stored in the ConfigMap dashboard-branding-settings in the
-      dashboard's own namespace; the name and namespace never come from the request. The
-      dashboard operator validates that ConfigMap again and renders the ConfigMaps the UIs load
-      at start, so a saved brand appears after the operator applies it and the UIs restart.
-      These routes exist only on OpenShift and only when core-bff runs with
-      --enable-branding-admin-api (ENABLE_BRANDING_ADMIN_API=true); otherwise they answer 404.
-      All methods are admin-only: a non-admin caller gets 403. A ConfigMap annotated
-      dashboard.opendatahub.io/branding-managed-externally=true is managed outside the
-      dashboard (for example by GitOps): GET reports managedExternally true and PUT and DELETE
-      answer 409.
+      RHAISTRAT-3163 proof of concept. Brand data lives in ConfigMap
+      dashboard-brand-<brand> in the dashboard's namespace. core-bff loads it with its own
+      service account on a ~5s cadence (metadata-only until resourceVersion changes, then a
+      full read), validates it, and exposes it without restart. core-bff starts
+      with --branding-ui=dashboard or --branding-ui=portal and selects fields for that UI mode.
+      At present only the `default` brand exists; any other name yields 404. The route is
+      registered when --branding-ui is set; if not, responses are 404. Any authenticated user
+      may invoke it.
+    parameters:
+      - $ref: '#/components/parameters/BrandName'
+    get:
+      tags:
+        - Branding
+      operationId: getBrand
+      summary: Fetch active brand for this UI
+      description: >-
+        Delivers what core-bff currently serves for the brand: the values injected into
+        index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
+        is stored, or loading has not completed, page is omitted and the UI retains built-in
+        styling.
+      responses:
+        '200':
+          description: Active brand payload for this UI and its load status.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/branding/{brand}/settings:
+    summary: Branding configuration (admin)
+    description: >-
+      RHAISTRAT-3163 proof of concept. GET/PUT/DELETE the brand a dashboard admin configures
+      under Settings > Branding, backed by ConfigMap dashboard-brand-<brand> (only `default`
+      exists today; other names return 404). The dashboard operator provisions that ConfigMap
+      empty; core-bff does not create or remove it. GET uses core-bff's service account.
+      PUT and DELETE run under the caller's token, never the service account: if Kubernetes
+      denies the caller, the response is 403 with the message "your account is not allowed to
+      change the brand settings". After a successful save, the handling core-bff sees the
+      brand immediately; other dashboard and portal core-bff instances pick it up within
+      roughly 5 seconds; already-open pages need a refresh. These paths are exposed on
+      OpenShift only when core-bff has --enable-branding-admin-api
+      (ENABLE_BRANDING_ADMIN_API=true); otherwise they return 404. Every method requires admin:
+      non-admin callers receive 403. A ConfigMap marked
+      dashboard.opendatahub.io/branding-managed-externally=true is owned outside the dashboard
+      (e.g. GitOps): GET sets managedExternally true and PUT/DELETE return 409.
+    parameters:
+      - $ref: '#/components/parameters/BrandName'
     get:
       tags:
         - Branding
       operationId: getBrandingSettings
-      summary: Get the branding settings (admin)
+      summary: Read branding settings (admin)
       description: >-
-        Returns the stored brand with its apply status. When no brand is stored the text values
-        and resourceVersion are empty, files is empty and status.state is None.
+        Yields the persisted brand and whether core-bff is serving it (status). If the
+        ConfigMap is missing or has no data, text fields are blank, files is empty, and
+        status.state is None; resourceVersion is blank only when the ConfigMap does not exist.
       responses:
         '200':
           $ref: '#/components/responses/BrandingSettingsResponse'
@@ -981,21 +1027,20 @@ paths:
       tags:
         - Branding
       operationId: saveBrandingSettings
-      summary: Save the branding settings (admin)
+      summary: Persist branding settings (admin)
       description: >-
-        Saves the brand with one ConfigMap write (create or update). The text fields replace
-        the stored values: productName is required, an absent portalName or aboutText clears it.
-        Files are changed per slot: a file part replaces the slot's file (a different extension
-        removes the old key), a remove field clears the slot, and slots not named keep their
-        file. Everything is validated before the write; a failure is 400 with a message that
-        names the field. Stored files the save keeps are checked again like uploads (a failing
-        one is named with its stored key; upload a new file or remove the slot), and a dark logo
-        (logoDark, portalLogoDark) needs its light logo (logoLight, portalLogoLight) in the
-        resulting brand; that message names the light slot. The request body is limited to
-        1 MiB (413 when larger), each file to 128 KiB and all files of the resulting brand
-        together to 800 KiB. If-Match must carry
-        the resourceVersion returned by GET when a brand is stored; when none is stored, an
-        absent or empty If-Match creates it. A missing or stale If-Match is 409.
+        Persists the brand in a single ConfigMap write using the caller's token. Text fields
+        overwrite stored values: productName is mandatory; omitted portalName or aboutText
+        clears those keys. File slots update individually: an uploaded part replaces that
+        slot (new extension drops the prior key), a remove flag clears the slot, and unmentioned
+        slots retain their files. Validation runs before write; errors return 400 naming the
+        field. Files kept from the previous save are re-validated like new uploads (failures
+        cite the stored key; upload again or clear the slot), and a dark logo (logoDark,
+        portalLogoDark) requires the matching light logo (logoLight, portalLogoLight) in the
+        final brand—the error names the light slot. Body size is capped at 1 MiB (413 if
+        exceeded), each file at 128 KiB, and total file bytes in the resulting brand at 800
+        KiB. If-Match must match resourceVersion from GET; missing or stale If-Match yields 409,
+        as does a ConfigMap the operator has not provisioned yet.
       parameters:
         - $ref: '#/components/parameters/BrandingIfMatch'
       requestBody:
@@ -1025,7 +1070,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/BFFForbidden'
+          $ref: '#/components/responses/BrandingForbidden'
         '404':
           $ref: '#/components/responses/BFFNotFound'
         '409':
@@ -1044,19 +1089,20 @@ paths:
       tags:
         - Branding
       operationId: resetBrandingSettings
-      summary: Reset the branding to the defaults (admin)
+      summary: Clear branding back to defaults (admin)
       description: >-
-        Deletes the stored brand, bound to the resourceVersion in If-Match. When no brand is
-        stored there is nothing to reset and the answer is also 204.
+        Clears the ConfigMap (no text, no files) using the resourceVersion from If-Match and
+        the caller's token. The ConfigMap object is not deleted. An already-empty map still
+        returns 204.
       parameters:
         - $ref: '#/components/parameters/BrandingIfMatch'
       responses:
         '204':
-          description: The brand was removed, or none was stored.
+          description: Branding cleared; UIs fall back to default appearance.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/BFFForbidden'
+          $ref: '#/components/responses/BrandingForbidden'
         '404':
           $ref: '#/components/responses/BFFNotFound'
         '409':
@@ -1068,16 +1114,19 @@ paths:
         '504':
           $ref: '#/components/responses/K8sTimeout'
 
-  /api/v1/branding/files/{slot}:
-    summary: Stored branding file (admin)
+  /api/v1/branding/{brand}/settings/files/{slot}:
+    summary: Single persisted brand asset (admin)
     description: >-
-      RHAISTRAT-3163 proof of concept. Returns the stored file of one slot, for previews on the
-      Branding page. Same availability and admin check as /api/v1/branding.
+      RHAISTRAT-3163 proof of concept. Streams the file for one slot so the Branding UI can
+      preview it. Same gates as /api/v1/branding/{brand}/settings for availability and admin
+      access.
+    parameters:
+      - $ref: '#/components/parameters/BrandName'
     get:
       tags:
         - Branding
       operationId: getBrandingSettingsFile
-      summary: Get a stored branding file (admin)
+      summary: Download a persisted brand file (admin)
       parameters:
         - name: slot
           in: path
@@ -1087,9 +1136,9 @@ paths:
       responses:
         '200':
           description: >-
-            The file bytes. Content-Type is image/svg+xml, image/png or image/x-icon from the
-            stored key's extension, with X-Content-Type-Options nosniff, a sandbox
-            Content-Security-Policy, Cross-Origin-Resource-Policy same-origin and
+            Raw file bytes. Content-Type reflects image/svg+xml, image/png, or image/x-icon from
+            the stored key extension, with X-Content-Type-Options nosniff, a sandbox
+            Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, and
             Cache-Control no-store.
           headers:
             X-Content-Type-Options:
@@ -1125,7 +1174,6 @@ paths:
           $ref: '#/components/responses/BFFNotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
-
   # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
@@ -2688,7 +2736,7 @@ components:
 
     BrandingFile:
       type: object
-      description: Metadata of one stored branding file. The bytes are served by /api/v1/branding/files/{slot}.
+      description: Metadata of one stored branding file. The bytes are served by /api/v1/branding/{brand}/settings/files/{slot}.
       required: [key, contentType, size, sha256]
       properties:
         key:
@@ -2712,23 +2760,63 @@ components:
     BrandingStatus:
       type: object
       description: >-
-        Whether the dashboard operator applied the stored brand. None means no brand is
-        stored; Pending means the operator has not processed this resourceVersion yet;
-        Restarting means the operator wrote this resourceVersion and waits for the dashboard
-        and portal Deployments to finish rolling out with it; Applied means those rollouts
-        finished; Invalid means the operator refused this resourceVersion (message says why).
+        Whether this core-bff serves the stored brand, from its own load of the ConfigMap.
+        None means the ConfigMap is empty or absent, so the UIs show their default look; Live
+        means this core-bff serves the stored resourceVersion; Loading means it has not read
+        this resourceVersion yet (it does within about 5 seconds); Invalid means it refused this
+        resourceVersion (message says why) and keeps serving the last brand it accepted, or the
+        default look when it accepted none since it started.
       required: [state, message]
       properties:
         state:
           type: string
-          enum: [None, Pending, Restarting, Applied, Invalid]
-          example: Applied
+          enum: [None, Live, Loading, Invalid]
+          example: Live
         message:
           type: string
-          description: >-
-            The operator's reason when state is Invalid; when state is Restarting, why an apply
-            failed (the operator retries it); otherwise empty.
+          description: Why the stored brand was refused when state is Invalid; otherwise empty.
           example: ''
+
+    Brand:
+      type: object
+      description: The brand one core-bff serves now, as GET /api/v1/branding/{brand} returns it.
+      required: [brand, version, status]
+      properties:
+        brand:
+          type: string
+          example: default
+        version:
+          type: string
+          description: resourceVersion of the ConfigMap the served brand came from; empty for the default look.
+          example: '123456'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+        page:
+          $ref: '#/components/schemas/BrandPage'
+
+    BrandPage:
+      type: object
+      description: >-
+        The values core-bff stamps into this UI's index.html. Asset URLs name the brand and the
+        file and carry the file's hash as ?v=, so either replica can serve them.
+      required: [appName]
+      properties:
+        appName:
+          type: string
+          example: Acme AI Cloud
+        aboutText:
+          type: string
+          description: Plain text for the About dialog; only the dashboard has one.
+          example: Acme AI Cloud is the AI platform for Acme.
+        logoLight:
+          type: string
+          example: /branding/default/logo-light.svg?v=3a6eb0790f39ac87
+        logoDark:
+          type: string
+          example: /branding/default/logo-dark.svg?v=9c1185a5c5e9fc54
+        favicon:
+          type: string
+          example: /branding/default/favicon.svg?v=2c26b46b68ffc68f
 
     BrandingSettings:
       type: object
@@ -2776,7 +2864,7 @@ components:
           additionalProperties: false
         resourceVersion:
           type: string
-          description: Version of the stored settings; send it as If-Match on PUT and DELETE. Empty when none is stored.
+          description: Version of the stored settings; send it as If-Match on PUT and DELETE. Empty when the ConfigMap is absent.
           example: '123456'
         changedBy:
           type: string
@@ -2807,13 +2895,13 @@ components:
         changedAt: '2026-12-04T10:15:00Z'
         managedExternally: false
         status:
-          state: Applied
+          state: Live
           message: ''
 
     BrandingSaveRequest:
       type: object
       description: >-
-        multipart/form-data body of PUT /api/v1/branding. Names: 1 to 64 characters after
+        multipart/form-data body of PUT /api/v1/branding/{brand}/settings. Names: 1 to 64 characters after
         trimming, without < or > or control characters. aboutText: at most 1,000 characters,
         newline and tab allowed (CRLF is stored as LF, trailing whitespace is dropped), other control
         characters refused. A file
@@ -2861,11 +2949,22 @@ components:
       in: header
       required: false
       description: >-
-        resourceVersion of the branding settings the change is based on (from GET). Required
-        when a brand is stored; absent or empty creates the settings when none are stored.
+        resourceVersion of the brand settings the change is based on (from GET). A missing or
+        stale value is 409.
       schema:
         type: string
         example: '123456'
+    BrandName:
+      name: brand
+      in: path
+      required: true
+      description: >-
+        Name of the brand. Only `default` exists today; any other name is 404. A later release
+        may add one brand per organization.
+      schema:
+        type: string
+        enum: [default]
+        example: default
 
   headers:
     RequestID:
@@ -3336,7 +3435,7 @@ components:
 
     # RHAISTRAT-3163 POC: branding settings responses
     BrandingSettingsResponse:
-      description: The stored brand and its apply status.
+      description: The stored brand and whether this core-bff serves it.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/RequestID'
@@ -3364,8 +3463,9 @@ components:
 
     BrandingConflict:
       description: >-
-        The settings are managed outside the dashboard, If-Match is missing while a brand is
-        stored, or the settings changed since they were read (stale If-Match).
+        The settings are managed outside the dashboard, If-Match is missing, the settings
+        changed since they were read (stale If-Match), or the dashboard operator has not
+        created the brand ConfigMap yet.
       headers:
         X-Request-ID:
           $ref: '#/components/headers/RequestID'
@@ -3377,6 +3477,23 @@ components:
             error:
               code: CONFLICT
               message: 'the branding settings were changed since they were loaded; reload them and try again'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingForbidden:
+      description: >-
+        The caller is not a dashboard administrator, or Kubernetes refused the caller's own
+        token for the ConfigMap write.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: FORBIDDEN
+              message: 'your account is not allowed to change the brand settings'
               requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
 
     BrandingTooLarge:

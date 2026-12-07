@@ -10,10 +10,12 @@ import {
   unauthenticatedClient,
 } from '../helpers';
 
-// Admin branding settings API coverage for the RHAISTRAT-3163 proof of concept. OpenShift contract
-// tests bring up the BFF with --enable-branding-admin-api; that flag is what exposes these routes.
+// Branding API coverage for the RHAISTRAT-3163 proof of concept. OpenShift contract tests bring up
+// the BFF with --enable-branding-admin-api (the settings routes) and --branding-ui=dashboard (the
+// read route). Mock mode creates the empty brand ConfigMap the dashboard operator creates.
 
-const PATH = '/api/v1/branding';
+const BRAND_PATH = '/api/v1/branding/default';
+const PATH = `${BRAND_PATH}/settings`;
 const BOUNDARY = 'contract-test-boundary';
 const LOGO =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
@@ -37,6 +39,13 @@ const save = (parts: Part[], ifMatch?: string) =>
       ...(ifMatch ? { 'If-Match': ifMatch } : {}),
     },
   });
+
+type BrandBody = {
+  brand: string;
+  version: string;
+  status: { state: string };
+  page?: { appName: string; logoLight?: string };
+};
 
 type BrandingBody = {
   productName: string;
@@ -63,10 +72,12 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
 
   it('should describe every status state the BFF reports', () => {
     const ref = '#/components/schemas/BrandingStatus';
-    for (const state of ['None', 'Pending', 'Restarting', 'Applied', 'Invalid']) {
+    for (const state of ['None', 'Live', 'Loading', 'Invalid']) {
       expect({ state, message: '' }).toMatchContract(apiSchema, { ref });
     }
-    expect({ state: 'Unknown', message: '' }).not.toMatchContract(apiSchema, { ref });
+    for (const state of ['Pending', 'Applied', 'Unknown']) {
+      expect({ state, message: '' }).not.toMatchContract(apiSchema, { ref });
+    }
   });
 
   it('should report no brand before one is saved', async () => {
@@ -77,15 +88,25 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
     });
     const body = expectSuccess(result).response.data as BrandingBody;
     expect(body.status.state).toBe('None');
-    expect(body.resourceVersion).toBe('');
+    expect(body.resourceVersion).not.toBe('');
+    expect(body.files).toEqual({});
+    resourceVersion = body.resourceVersion;
+  });
+
+  it('should only know the default brand', async () => {
+    expectError(await apiClient.get('/api/v1/branding/acme/settings'), 404);
+    expectError(await apiClient.get('/api/v1/branding/acme'), 404);
   });
 
   it('should save a brand and answer with the GET body', async () => {
-    const result = await save([
-      { name: 'productName', value: 'Acme AI Cloud' },
-      { name: 'aboutText', value: 'Acme AI Cloud for Acme.' },
-      { name: 'logoLight', value: LOGO, filename: 'acme.svg' },
-    ]);
+    const result = await save(
+      [
+        { name: 'productName', value: 'Acme AI Cloud' },
+        { name: 'aboutText', value: 'Acme AI Cloud for Acme.' },
+        { name: 'logoLight', value: LOGO, filename: 'acme.svg' },
+      ],
+      resourceVersion,
+    );
     expect(result).toMatchContract(apiSchema, {
       ref: '#/components/schemas/BrandingSettings',
       status: 200,
@@ -93,12 +114,25 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
     const body = expectSuccess(result).response.data as BrandingBody;
     expect(body.productName).toBe('Acme AI Cloud');
     expect(body.files.logoLight.key).toBe('logo-light.svg');
-    expect(body.status.state).toBe('Pending');
+    expect(body.status.state).toBe('Live');
     expect(body.resourceVersion).not.toBe('');
     resourceVersion = body.resourceVersion;
 
     const read = expectSuccess(await apiClient.get(PATH)).response.data;
     expect(read).toEqual(body);
+  });
+
+  it('should serve the saved brand without a restart', async () => {
+    const result = await apiClient.get(BRAND_PATH);
+    expect(result).toMatchContract(apiSchema, { ref: '#/components/schemas/Brand', status: 200 });
+    const brand = expectSuccess(result).response.data as BrandBody;
+    expect(brand.brand).toBe('default');
+    expect(brand.version).toBe(resourceVersion);
+    expect(brand.status.state).toBe('Live');
+    expect(brand.page?.appName).toBe('Acme AI Cloud');
+    expect(brand.page?.logoLight).toMatch(/^\/branding\/default\/logo-light\.svg\?v=[0-9a-f]{16}$/);
+    // Any signed-in user may read the brand; only the settings need an admin.
+    expectSuccess(await restrictedClient.get(BRAND_PATH));
   });
 
   it('should serve a stored file with safe headers', async () => {
@@ -188,5 +222,11 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
 
     const body = expectSuccess(await apiClient.get(PATH)).response.data as BrandingBody;
     expect(body.status.state).toBe('None');
+    // The ConfigMap stays, empty.
+    expect(body.resourceVersion).not.toBe('');
+    expect(body.files).toEqual({});
+
+    const brand = expectSuccess(await apiClient.get(BRAND_PATH)).response.data as BrandBody;
+    expect(brand.page).toBeUndefined();
   });
 });

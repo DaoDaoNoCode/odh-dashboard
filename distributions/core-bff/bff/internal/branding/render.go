@@ -19,6 +19,7 @@ type PageBranding struct {
 	AboutText string `json:"aboutText,omitempty"`
 	LogoLight string `json:"logoLight,omitempty"`
 	LogoDark  string `json:"logoDark,omitempty"`
+	Favicon   string `json:"favicon,omitempty"`
 }
 
 var (
@@ -45,12 +46,13 @@ func PublicPath(page []byte) string {
 	return "/"
 }
 
-// AssetURL returns the client-facing path for a hashed branding file.
-func AssetURL(publicPath string, a *Asset) string {
+// AssetURL returns the client-facing URL of a brand file: the brand and the file name in the path,
+// the file's hash as ?v= so a changed file gets a new URL. Either replica can serve it.
+func AssetURL(publicPath, brand string, a *Asset) string {
 	if a == nil {
 		return ""
 	}
-	return publicPath + URLPathSegment + "/" + a.Hash + "/" + a.Name
+	return publicPath + URLPathSegment + "/" + brand + "/" + a.Name + "?v=" + a.Hash
 }
 
 // PageData projects Brand into the JSON blob written for publicPath.
@@ -58,8 +60,9 @@ func (b *Brand) PageData(publicPath string) PageBranding {
 	return PageBranding{
 		AppName:   b.Name,
 		AboutText: b.AboutText,
-		LogoLight: AssetURL(publicPath, b.LogoLight),
-		LogoDark:  AssetURL(publicPath, b.LogoDark),
+		LogoLight: AssetURL(publicPath, b.Key, b.LogoLight),
+		LogoDark:  AssetURL(publicPath, b.Key, b.LogoDark),
+		Favicon:   AssetURL(publicPath, b.Key, b.Favicon),
 	}
 }
 
@@ -91,7 +94,7 @@ func RenderIndex(page []byte, b *Brand) ([]byte, error) {
 	}
 
 	if b.Favicon != nil {
-		iconTag := `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Favicon)) + `">`
+		iconTag := `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Key, b.Favicon)) + `">`
 		if faviconPattern.MatchString(out) {
 			out = faviconPattern.ReplaceAllLiteralString(out, iconTag)
 		} else {

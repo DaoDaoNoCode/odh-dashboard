@@ -199,7 +199,13 @@ type EnvConfig struct {
 	// MFRemotesConfig is the filesystem path to the module federation remotes config file.
 	MFRemotesConfig string
 
-	BrandingDir string
+	// BrandingUI picks which UI's brand fields this core-bff serves: "dashboard", "portal", or
+	// empty for no branding. RHAISTRAT-3163 POC.
+	BrandingUI string
+
+	// BrandingNamespace holds the brand ConfigMaps (dashboard-brand-<brand>). Empty means
+	// Namespace, the applications namespace. RHAISTRAT-3163 POC.
+	BrandingNamespace string
 
 	// EnableBrandingAdminAPI registers the admin branding settings API (/api/v1/branding) on
 	// OpenShift. Off by default. RHAISTRAT-3163 POC.

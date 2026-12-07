@@ -187,9 +187,12 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 	fs.StringVar(&cfg.MFRemotesConfig, "mf-remotes-config",
 		getEnvAsString("MF_REMOTES_CONFIG", ""),
 		"Path to module federation remotes config file")
-	fs.StringVar(&cfg.BrandingDir, "branding-dir",
-		getEnvAsString("BRANDING_DIR", ""),
-		"Directory holding branding.json and the brand files (RHAISTRAT-3163 POC)")
+	fs.StringVar(&cfg.BrandingUI, "branding-ui",
+		getEnvAsString("BRANDING_UI", ""),
+		"Which UI's brand this core-bff serves: dashboard, portal, or empty for none (RHAISTRAT-3163 POC)")
+	fs.StringVar(&cfg.BrandingNamespace, "branding-namespace",
+		getEnvAsString("BRANDING_NAMESPACE", ""),
+		"Namespace of the brand ConfigMaps; empty means --namespace (RHAISTRAT-3163 POC)")
 	fs.BoolVar(&cfg.EnableBrandingAdminAPI, "enable-branding-admin-api",
 		envBool("enable-branding-admin-api", "ENABLE_BRANDING_ADMIN_API"),
 		"Serve the admin branding settings API on OpenShift (RHAISTRAT-3163 POC, default false)")

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 
-	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/integrations/bffclient"
@@ -66,8 +66,10 @@ type App struct {
 	devFallbackToken string
 	// probeSemaphore limits concurrent connection test probes
 	probeSemaphore chan struct{}
-	brand          *branding.Brand
-	brandedIndex   []byte
+	// brands keeps the default brand current (RHAISTRAT-3163 POC); nil when branding is off.
+	brands     *brandLoader
+	brandsStop context.CancelFunc
+	brandsDone sync.WaitGroup
 }
 
 type k8sSetupResult struct {
@@ -137,6 +139,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 			CredentialPolicy:  repositories.CredentialPolicyFor(resolvedPlatform),
 			CallerClients:     callerClientsFrom(k8sResult.factory),
 			Namespace:         cfg.Namespace,
+			BrandingNamespace: cfg.BrandingNamespace,
 			OperatorNamespace: cfg.OperatorNamespace,
 			Prometheus: repositories.PrometheusConfig{
 				Host:               cfg.PrometheusHost,
@@ -288,6 +291,7 @@ func (app *App) ServeTLSWithoutClusterProfile() bool {
 
 func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
+	app.stopBranding()
 	if app.wsTracker != nil {
 		app.wsTracker.Stop()
 	}

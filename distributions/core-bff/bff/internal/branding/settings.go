@@ -1,8 +1,7 @@
 package branding
 
-// RHAISTRAT-3163 POC: documents ConfigMap key expectations for admin branding settings
-// (dashboard-branding-settings) and validation core-bff applies before persisting. The
-// dashboard operator consumes identical keys and re-validates; both sides must stay in sync.
+// RHAISTRAT-3163 POC: the keys of a brand ConfigMap (dashboard-brand-<brand>) and the checks
+// core-bff applies to them, both before a save and when it loads the brand.
 
 import (
 	"errors"
@@ -121,8 +120,7 @@ func CheckName(raw string) (string, error) {
 }
 
 // CheckAboutText collapses CRLF to LF (typical for browser form posts), drops trailing whitespace
-// and validates content. Treat input as literal text—no layer interprets it as markup. The
-// dashboard operator applies the same rule (checkBrandingAboutText); keep the two identical.
+// and validates content. Treat input as literal text—no layer interprets it as markup.
 func CheckAboutText(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", ErrNotUTF8

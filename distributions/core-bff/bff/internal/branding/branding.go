@@ -1,145 +1,96 @@
-// Branding here is loaded from a mounted directory for cluster customization and woven into the
-// shell index.html for the UI. RHAISTRAT-3163 proof-of-concept; not meant for production use.
+// Package branding maps persisted brand configuration onto what a single UI exposes: display name,
+// About copy, logo assets and favicon, plus index.html patched to reference them. RHAISTRAT-3163
+// proof of concept; not intended for production.
 //
-// On disk the layout looks like this (in-cluster, typically the generated ConfigMap `dashboard-branding`):
-// `branding.json` alongside asset files referenced from that JSON:
-//
-//	{"name": "Acme AI Cloud",
-//	 "logos": {"light": "logo-light.svg", "dark": "logo-dark.svg"}, "favicon": "favicon.svg"}
-//
-// Each UI gets its own directory from the operator with only that UI's name, logos, and favicon,
-// so core-bff never has to infer which UI it fronts.
-//
-// Picking the brand per UI and validating files stays with the operator; this code only handles
-// presentation. Input is all-or-nothing: missing directory or branding.json makes Load return nil;
-// any unusable fragment makes Load error, and the caller falls back to the default page.
+// Each brand occupies its own ConfigMap named dashboard-brand-<brand> in the dashboard
+// namespace. Today only `default` is defined. String keys live in data (productName, portalName,
+// aboutText); binary payloads use binaryData keyed by each slot's filename (logo-light.svg,
+// portal-favicon.ico, ...). Missing or empty ConfigMap data implies no brand—the UIs render
+// built-in defaults. core-bff loads the ConfigMap directly, validates via ParseStored, and
+// selects fields for its UI through Stored.For.
 package branding
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strings"
 )
 
 const (
-	// ContractFileName is the JSON contract filename under the branding directory.
-	ContractFileName = "branding.json"
-	// URLPathSegment is the URL segment for branding asset handlers.
+	// URLPathSegment is the leading segment on the public route for brand files:
+	// <publicPath>branding/<brand>/<file>.
 	URLPathSegment = "branding"
+	// DefaultBrand is the sole brand supported now; future versions might introduce one per org.
+	DefaultBrand = "default"
+	// ConfigMapPrefix is the fixed prefix for brand ConfigMap names; the suffix is the brand id.
+	ConfigMapPrefix = "dashboard-brand-"
+	// BrandLabel labels ConfigMaps that hold brand data; the label value equals the brand name.
+	BrandLabel = "dashboard.opendatahub.io/brand"
 )
 
-// contract unmarshaling ignores keys that are not modeled.
-type contract struct {
-	Name      string `json:"name"`
-	AboutText string `json:"aboutText"`
-	Logos     struct {
-		Light string `json:"light"`
-		Dark  string `json:"dark"`
-	} `json:"logos"`
-	Favicon string `json:"favicon"`
+// ConfigMapName builds the ConfigMap resource name for the given brand.
+func ConfigMapName(brand string) string { return ConfigMapPrefix + brand }
+
+// Known returns true when brand identifies a defined brand; presently only DefaultBrand qualifies.
+func Known(brand string) bool { return brand == DefaultBrand }
+
+// UI identifies which front-end core-bff targets; stored brand material is filtered accordingly.
+type UI string
+
+const (
+	// UINone disables custom branding.
+	UINone UI = ""
+	// UIDashboard applies to the main dashboard—product title, About blurb, logos, favicon.
+	UIDashboard UI = "dashboard"
+	// UIPortal covers the MaaS portal—portal title and assets, with dashboard values as fallback.
+	UIPortal UI = "portal"
+)
+
+// ParseUI validates the --branding-ui flag value.
+func ParseUI(value string) (UI, error) {
+	switch ui := UI(value); ui {
+	case UINone, UIDashboard, UIPortal:
+		return ui, nil
+	}
+	return UINone, fmt.Errorf("must be %q, %q or empty", UIDashboard, UIPortal)
 }
 
-// contentTypes limits extensions the operator may emit; mapping is by file suffix.
+// contentTypes pairs allowed brand file suffixes with HTTP Content-Type values for responses.
 var contentTypes = map[string]string{
 	".svg": "image/svg+xml",
 	".png": "image/png",
 	".ico": "image/x-icon",
 }
 
-// fileNamePattern restricts listed files to simple basenames within the branding directory.
-var fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
-
-// Asset is one branding file served at <prefix>branding/<Hash>/<Name>.
+// Asset represents a single brand binary exposed at <publicPath>branding/<brand>/<Name>?v=<Hash>.
 type Asset struct {
+	// Name is the public filename—logo-light, logo-dark, or favicon plus the on-disk extension.
 	Name        string
 	ContentType string
-	Hash        string
-	Data        []byte
+	// Hash holds the leading 16 hexadecimal characters of SHA-256(Data).
+	Hash string
+	Data []byte
 }
 
-// Brand holds loaded branding; nil *Brand indicates branding was not present.
+func newAsset(base, ext string, data []byte) *Asset {
+	sum := sha256.Sum256(data)
+	return &Asset{Name: base + ext, ContentType: contentTypes[ext], Hash: hex.EncodeToString(sum[:])[:16], Data: data}
+}
+
+// Brand aggregates what one UI presents for one brand key. nil means stick with stock appearance.
 type Brand struct {
-	// Name is what this UI shows as its title.
+	// Key holds the brand identifier (e.g. DefaultBrand) and appears in asset URL paths.
+	Key string
+	// Name is the human-readable title string for this UI.
 	Name string
-	// AboutText is the plain-text About dialog paragraph; only the dashboard brand carries one.
+	// AboutText is plain text for the About modal; populated only when branding the dashboard UI.
 	AboutText string
 	LogoLight *Asset
 	LogoDark  *Asset
 	Favicon   *Asset
 }
 
-// Load ingests branding from dir. (nil, nil) signals absence; any failure means the bundle is
-// unusable end-to-end and the caller should serve the default page.
-func Load(dir string) (*Brand, error) {
-	if dir == "" {
-		return nil, nil
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, ContractFileName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", ContractFileName, err)
-	}
-	var c contract
-	if err := json.Unmarshal(raw, &c); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", ContractFileName, err)
-	}
-	if strings.TrimSpace(c.Name) == "" {
-		return nil, errors.New("name is required")
-	}
-
-	aboutText, err := CheckAboutText(c.AboutText)
-	if err != nil {
-		return nil, fmt.Errorf("aboutText: %w", err)
-	}
-
-	b := &Brand{Name: c.Name, AboutText: aboutText}
-	for _, f := range []struct {
-		field, name string
-		into        **Asset
-	}{
-		{"logos.light", c.Logos.Light, &b.LogoLight},
-		{"logos.dark", c.Logos.Dark, &b.LogoDark},
-		{"favicon", c.Favicon, &b.Favicon},
-	} {
-		if f.name == "" {
-			continue
-		}
-		if *f.into, err = loadAsset(dir, f.name); err != nil {
-			return nil, fmt.Errorf("%s: %w", f.field, err)
-		}
-	}
-	// Sole theme fallback: when only a light logo exists, dark theme reuses it.
-	if b.LogoDark == nil {
-		b.LogoDark = b.LogoLight
-	}
-	return b, nil
-}
-
-func loadAsset(dir, name string) (*Asset, error) {
-	if !fileNamePattern.MatchString(name) {
-		return nil, fmt.Errorf("%q is not a plain file name", name)
-	}
-	ct, ok := contentTypes[strings.ToLower(filepath.Ext(name))]
-	if !ok {
-		return nil, fmt.Errorf("%q has an unsupported file type", name)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		return nil, fmt.Errorf("read %q: %w", name, err)
-	}
-	sum := sha256.Sum256(data)
-	return &Asset{Name: name, ContentType: ct, Hash: hex.EncodeToString(sum[:])[:16], Data: data}, nil
-}
-
-// Assets builds a unique slice of assets to wire into the static branding route.
+// Assets lists distinct file pointers for this brand (dark logo may alias light).
 func (b *Brand) Assets() []*Asset {
 	if b == nil {
 		return nil
@@ -155,10 +106,10 @@ func (b *Brand) Assets() []*Asset {
 	return out
 }
 
-// Find returns the asset for path "<hash>/<name>" when it matches.
-func (b *Brand) Find(hash, name string) *Asset {
+// FindByName locates the asset whose Name matches, or returns nil.
+func (b *Brand) FindByName(name string) *Asset {
 	for _, a := range b.Assets() {
-		if a.Hash == hash && a.Name == name {
+		if a.Name == name {
 			return a
 		}
 	}

@@ -1,9 +1,7 @@
 package branding
 
-// RHAISTRAT-3163 POC: allow-list logic for brand files duplicated from the operator
-// (dashboard-operator/internal/controller/branding_svg.go). On admin save, core-bff inspects uploads
-// for fast feedback; the operator checks again and wins on conflict. Fixtures live under
-// dashboard-operator/internal/controller/testdata/branding-svg for both code paths. Keep both implementations aligned.
+// RHAISTRAT-3163 POC: allow-list check for SVG brand files. core-bff runs it on save and on every
+// load of the brand ConfigMap. The fixtures are in testdata/svg (good and bad).
 
 import (
 	"bytes"

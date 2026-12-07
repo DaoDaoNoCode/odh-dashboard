@@ -1,8 +1,7 @@
 package branding
 
-// RHAISTRAT-3163 POC: mirrors per-file checks from the operator (checkBrandingAsset in
-// dashboard-operator/internal/controller/branding.go), so bad uploads fail here instead of
-// reaching the cluster.
+// RHAISTRAT-3163 POC: per-file checks for brand files. core-bff runs them on save and again
+// on every load of the brand ConfigMap (ParseStored), so a file written past the API is refused too.
 
 import (
 	"bytes"

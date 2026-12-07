@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Fixture paths point at the operator's testdata; this package and the controller must stay aligned on the same SVG set.
-const svgCorpusDir = "../../../../../dashboard-operator/internal/controller/testdata/branding-svg"
+// svgCorpusDir holds SVGs CheckSVG must accept (good) and refuse (bad).
+const svgCorpusDir = "testdata/svg"
 
 func TestCheckSVGCorpus(t *testing.T) {
 	for _, dir := range []string{"good", "bad"} {

@@ -3,18 +3,17 @@ package api
 // RHAISTRAT-3163 POC: inject branding into HTML responses and add HTTP handlers for brand assets.
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"path"
 	"strings"
 
+	"github.com/julienschmidt/httprouter"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 )
 
 // brandAssetCSP locks down SVG delivery so scripts cannot run, including fetches that occur outside the dashboard shell.
@@ -27,41 +26,7 @@ const PageBrandingPath = "/page-branding"
 // maxPageBrandingBytes limits request body size for pages sent through the branding pipeline.
 const maxPageBrandingBytes = 4 << 20
 
-// initBranding reads branding configuration from disk at boot and rewrites index.html when the file exists.
-// Missing branding or index.html under static assets does not stop startup; remaining handlers still register.
-func (app *App) initBranding() error {
-	brand, err := branding.Load(app.config.BrandingDir)
-	if err != nil {
-		// Bad branding data should not take down the UI — record the failure and serve the stock page.
-		app.logger.Error("branding not applied", slog.String("dir", app.config.BrandingDir), slog.Any("error", err))
-		return nil
-	}
-	if brand == nil {
-		app.logger.Info("no branding configured; serving the default page")
-		return nil
-	}
-	app.brand = brand
-
-	page, err := os.ReadFile(path.Join(app.config.StaticAssetsDir, constants.IndexHTMLFileName))
-	if errors.Is(err, os.ErrNotExist) {
-		app.logger.Info("branding loaded; no index.html to render in the static directory")
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read index.html for branding: %w", err)
-	}
-	rendered, err := branding.RenderIndex(page, brand)
-	if err != nil {
-		return fmt.Errorf("render branded index.html: %w", err)
-	}
-	app.brandedIndex = rendered
-	app.logger.Info("branding applied",
-		slog.String("name", brand.Name),
-		slog.Int("assets", len(brand.Assets())))
-	return nil
-}
-
-// registerPublicBrandingRoute mounts /branding/<hash>/<file> and /page-branding. core-bff omits
+// registerPublicBrandingRoute mounts /branding/<brand>/<file> and /page-branding. core-bff omits
 // auth on these paths; access for unsigned browsers is enforced by whatever sits in front of
 // core-bff.
 func (app *App) registerPublicBrandingRoute(mux *http.ServeMux) {
@@ -83,7 +48,11 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if app.brand == nil {
+	var brand *branding.Brand
+	if l := app.brandLoaderFor(app.brandForRequest(r)); l != nil {
+		brand = l.current().brand
+	}
+	if brand == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -92,7 +61,7 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "page too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	out, err := branding.RenderIndex(page, app.brand)
+	out, err := branding.RenderIndex(page, brand)
 	if err != nil {
 		app.logger.Error("page branding failed", slog.Any("error", err))
 		http.Error(w, "page branding failed", http.StatusInternalServerError)
@@ -112,10 +81,12 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/"+branding.URLPathSegment+"/")
-	hash, name, ok := strings.Cut(rest, "/")
+	brandName, name, ok := strings.Cut(rest, "/")
 	var asset *branding.Asset
-	if ok && app.brand != nil {
-		asset = app.brand.Find(hash, name)
+	if l := app.brandLoaderFor(brandName); ok && l != nil {
+		if b := l.current().brand; b != nil {
+			asset = b.FindByName(name)
+		}
 	}
 	if asset == nil {
 		http.NotFound(w, r)
@@ -123,14 +94,20 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", asset.ContentType)
 	w.Header().Set("X-Content-Type-Options", constants.XContentTypeOptionsNoSniff)
-	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlImmutable)
+	// The URL in the page carries the file's hash as ?v=, so that URL may be cached for good.
+	// Any other request gets the file served now and must not cache it.
+	if r.URL.Query().Get("v") == asset.Hash {
+		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlImmutable)
+	} else {
+		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	}
 	w.Header().Set("Content-Security-Policy", brandAssetCSP)
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Length", fmt.Sprint(len(asset.Data)))
 	if r.Method == http.MethodHead {
 		return
 	}
-	_, _ = w.Write(asset.Data) //nolint:gosec // G705: files from the operator; we send an allow-listed MIME, nosniff, and sandbox CSP on the response.
+	_, _ = w.Write(asset.Data) //nolint:gosec // G705: files that passed CheckFile on load; we send an allow-listed MIME, nosniff, and sandbox CSP on the response.
 }
 
 // fromLoopback reports whether the TCP client is this Pod (or localhost in local development).
@@ -141,4 +118,29 @@ func fromLoopback(r *http.Request) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// GetBrandHandler serves GET /api/v1/branding/:brand: the brand this core-bff serves now and the
+// state of its last load. Any signed-in user may read it.
+func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
+	name := ps.ByName("brand")
+	l := app.brandLoaderFor(name)
+	if !branding.Known(name) || l == nil {
+		app.notFoundResponse(w, r)
+		return
+	}
+	v := l.current()
+	out := models.Brand{Brand: name, Version: v.version, Status: viewStatus(v)}
+	if v.brand != nil {
+		publicPath := "/"
+		if l.page != nil {
+			publicPath = branding.PublicPath(l.page)
+		}
+		p := v.brand.PageData(publicPath)
+		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
+	}
+	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
+		app.serverErrorResponse(w, r, err)
+	}
 }

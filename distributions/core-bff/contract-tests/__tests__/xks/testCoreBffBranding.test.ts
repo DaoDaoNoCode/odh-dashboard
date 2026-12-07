@@ -8,9 +8,9 @@ import { apiClient, apiSchema, expectError } from '../helpers';
 
 describe('Core BFF Branding Settings - XKS Platform', () => {
   it.each([
-    ['GET', () => apiClient.get('/api/v1/branding')],
-    ['DELETE', () => apiClient.delete('/api/v1/branding')],
-    ['GET file', () => apiClient.get('/api/v1/branding/files/logoLight')],
+    ['GET', () => apiClient.get('/api/v1/branding/default/settings')],
+    ['DELETE', () => apiClient.delete('/api/v1/branding/default/settings')],
+    ['GET file', () => apiClient.get('/api/v1/branding/default/settings/files/logoLight')],
   ])('should not serve %s', async (_label, call) => {
     const error = expectError(await call(), 404);
     expect(error).toMatchContract(apiSchema, {
