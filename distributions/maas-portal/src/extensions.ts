@@ -1,6 +1,7 @@
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import type {
   RouteExtension,
+  MastheadBrandExtension,
   MastheadToolbarItemExtension,
   SuppressExtension,
   PatchExtension,
@@ -10,6 +11,9 @@ import type {
 
 // Keep in sync with PORTAL_MODEL_ACCESS_PATH in ./portalPaths.ts (value imports are disallowed here).
 const PORTAL_MODEL_ACCESS_PATH = '/maas/model-access';
+
+// Same string as PORTAL_BRAND_LOGO_FLAG in ./bootstrap.tsx, where it is enabled when a brand logo is present.
+const PORTAL_BRAND_LOGO_FLAG = 'portalBrandLogo';
 
 // The landing redirects ('/' and '/maas') are router redirects in ./bootstrap.tsx.
 const extensions: Extension[] = [
@@ -21,6 +25,17 @@ const extensions: Extension[] = [
       component: () => import('./observability/ObservabilityDashboard'),
     },
   } satisfies RouteExtension,
+
+  // Masthead brand (RHAISTRAT-3163 POC). Registers when PORTAL_BRAND_LOGO_FLAG is on; without it the
+  // default shell logo stays visible.
+  {
+    type: 'app.masthead/brand',
+    flags: { required: [PORTAL_BRAND_LOGO_FLAG] },
+    properties: {
+      logoComponent: () => import('./components/PortalBrandLogo'),
+      logoAlt: 'MaaS Portal',
+    },
+  } satisfies MastheadBrandExtension,
 
   // User dropdown (trailing = after theme toggle)
   {

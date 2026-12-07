@@ -62,7 +62,9 @@ describe('Verify RHODS About Dialog', () => {
           .findProductVersion()
           .invoke('text')
           .should('match', /\d/) // Wait until text contains at least one digit
-          .then((uiVersion) => {
+          .then((uiVersionText) => {
+            // The value reads "<release name> <version>"; compare the version part.
+            const uiVersion = uiVersionText.trim().split(' ').pop() ?? '';
             expect(version).to.contain(
               uiVersion,
               `${productName} version '${version}' should be similar to '${uiVersion}' in About dialog`,

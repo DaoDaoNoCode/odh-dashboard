@@ -1,6 +1,7 @@
 /* eslint-disable prefer-destructuring */
 // We need to disable the prefer-destructuring rule here due to an issue with how environment variables are handled in the build process with rspack.
 import { KnownLabels } from '@odh-dashboard/k8s-core';
+import { getDisplayProductName } from './branding';
 
 function resolvePositivePollInterval(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -19,7 +20,7 @@ const FAST_POLL_INTERVAL =
   resolvePositivePollInterval(Number(process.env.FAST_POLL_INTERVAL)) ??
   3000;
 
-const ODH_PRODUCT_NAME = process.env.ODH_PRODUCT_NAME ?? '';
+const ODH_PRODUCT_NAME = getDisplayProductName();
 
 const LABEL_SELECTOR_DASHBOARD_RESOURCE = `${KnownLabels.DASHBOARD_RESOURCE}=true`;
 
