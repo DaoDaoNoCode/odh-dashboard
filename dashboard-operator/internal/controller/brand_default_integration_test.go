@@ -126,6 +126,28 @@ func TestIntegration_DefaultBrandConfigMap_CreatedOnceAndKept(t *testing.T) {
 	assertBrandUnchanged(t, saved)
 }
 
+// A deleted brand ConfigMap comes back empty, with its label, at the next reconcile. The watch
+// in TestIntegration_BrandConfigMapDeleteEnqueuesDashboard makes that reconcile happen at once.
+func TestIntegration_DefaultBrandConfigMap_RecreatedAfterDelete(t *testing.T) {
+	ctx := context.Background()
+	r := newBrandReconciler(t)
+	startBrandTest(t, r, brandDashboardSpec(common.Managed, "Removed"))
+	reconcile(t, r)
+	reconcile(t, r)
+
+	brand := getConfigMap(t, defaultBrandConfigMap)
+	require.NotNil(t, brand)
+	brand.Data = map[string]string{"productName": "Acme AI"}
+	require.NoError(t, k8sClient.Update(ctx, brand))
+	firstUID := brand.UID
+	require.NoError(t, k8sClient.Delete(ctx, brand))
+	assertGone(t, &corev1.ConfigMap{}, types.NamespacedName{Name: defaultBrandConfigMap, Namespace: integrationNamespace})
+
+	reconcile(t, r)
+	assertEmptyDefaultBrand(t)
+	assert.NotEqual(t, firstUID, getConfigMap(t, defaultBrandConfigMap).UID, "a new, empty ConfigMap")
+}
+
 func assertBrandUnchanged(t *testing.T, saved *corev1.ConfigMap) {
 	t.Helper()
 	current := getConfigMap(t, defaultBrandConfigMap)

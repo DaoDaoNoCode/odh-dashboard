@@ -12,8 +12,19 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
+
+	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
 
 const (
@@ -103,4 +114,35 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalBrandRBACResources(ctx cont
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// addBrandConfigMapWatch enqueues the Dashboard when the default brand ConfigMap is deleted, so
+// create-if-absent puts the empty one back at once instead of at some later reconcile. The cache
+// holds only that one ConfigMap, by name. Only deletes count: the operator never reconciles the
+// ConfigMap's data, so saves and edits need no reconcile.
+func addBrandConfigMapWatch(mgr ctrl.Manager, controllerBuilder *builder.Builder, r *DashboardReconciler) error {
+	brandCache, err := newSelectedConfigMapCache(mgr, r.brandNamespace(), nil,
+		fields.OneTermEqualSelector("metadata.name", brandConfigMapName(defaultBrandName)))
+	if err != nil {
+		return fmt.Errorf("creating brand ConfigMap cache: %w", err)
+	}
+	controllerBuilder.WatchesRawSource(source.Kind(
+		brandCache,
+		&corev1.ConfigMap{},
+		handler.TypedEnqueueRequestsFromMapFunc(func(context.Context, *corev1.ConfigMap) []reconcile.Request {
+			return []reconcile.Request{{NamespacedName: types.NamespacedName{Name: v1alpha1.DashboardInstanceName}}}
+		}),
+		brandConfigMapDeletedPredicate(),
+	))
+	return nil
+}
+
+// brandConfigMapDeletedPredicate passes only delete events of the brand ConfigMap.
+func brandConfigMapDeletedPredicate() predicate.TypedPredicate[*corev1.ConfigMap] {
+	return predicate.TypedFuncs[*corev1.ConfigMap]{
+		CreateFunc:  func(event.TypedCreateEvent[*corev1.ConfigMap]) bool { return false },
+		UpdateFunc:  func(event.TypedUpdateEvent[*corev1.ConfigMap]) bool { return false },
+		DeleteFunc:  func(event.TypedDeleteEvent[*corev1.ConfigMap]) bool { return true },
+		GenericFunc: func(event.TypedGenericEvent[*corev1.ConfigMap]) bool { return false },
+	}
 }
