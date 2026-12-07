@@ -1,6 +1,7 @@
 import { FastifyReply, FastifyRequest } from 'fastify';
 import { getModuleFederationConfigs, type ModuleFederationConfig } from '@odh-dashboard/app-config';
 import { registerProxy } from '../utils/proxy';
+import { podLocalProxyOptions } from '../utils/pageBranding';
 import {
   rewriteNoStoreCacheHeaders,
   rewriteStaticProxyCacheHeaders,
@@ -53,18 +54,24 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
       }
 
       proxyService?.forEach((proxy) => {
+        const service = {
+          ...proxy.service,
+          namespace: proxy.service.namespace ?? process.env.OC_PROJECT,
+        };
         registerProxy(fastify, {
           prefix: proxy.path,
           rewritePrefix: proxy.pathRewrite,
           authorize: proxy.authorize,
           tls: proxy.tls,
-          service: {
-            ...proxy.service,
-            namespace: proxy.service.namespace ?? process.env.OC_PROJECT,
-          },
+          service,
           local: proxy.localService,
           headers: proxy.headers,
           rewriteHeaders: rewriteNoStoreCacheHeaders,
+          ...podLocalProxyOptions(proxy.path, {
+            tls: proxy.tls,
+            service,
+            local: proxy.localService,
+          }),
         });
       });
     });
