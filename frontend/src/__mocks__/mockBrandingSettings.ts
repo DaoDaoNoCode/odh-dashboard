@@ -16,7 +16,7 @@ export const mockBrandingSettings = ({
   changedBy = 'admin-user',
   changedAt = '2026-12-04T10:15:00Z',
   managedExternally = false,
-  status = { state: 'Applied', message: '' },
+  status = { state: 'Live', message: '' },
 }: Partial<BrandingSettings> = {}): BrandingSettings => ({
   productName,
   portalName,
@@ -29,12 +29,12 @@ export const mockBrandingSettings = ({
   status,
 });
 
-/** Mock GET payload for the case where branding has not been saved yet. */
+/** Mock GET payload for the empty brand ConfigMap the dashboard operator creates. */
 export const mockEmptyBrandingSettings = (): BrandingSettings =>
   mockBrandingSettings({
     productName: '',
     files: {},
-    resourceVersion: '',
+    resourceVersion: '1',
     changedBy: '',
     changedAt: '',
     status: { state: 'None', message: '' },

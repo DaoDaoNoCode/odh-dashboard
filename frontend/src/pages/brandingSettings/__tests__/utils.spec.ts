@@ -1,4 +1,4 @@
-import { mockBrandingSettings } from '#~/__mocks__/mockBrandingSettings';
+import { mockBrandingSettings, mockEmptyBrandingSettings } from '#~/__mocks__/mockBrandingSettings';
 import { BrandingFormValues } from '#~/pages/brandingSettings/types';
 import {
   buildBrandingFormData,
@@ -6,6 +6,7 @@ import {
   getBrandingFieldElementId,
   getFileExtension,
   hasAnyBrandValue,
+  hasStoredBrand,
   isBrandingFormDirty,
   isWideLogo,
   parseBrandingServerError,
@@ -218,6 +219,25 @@ describe('isWideLogo', () => {
     [100, 0, false],
   ])('%d x %d is wide: %s', (w, h, expected) => {
     expect(isWideLogo(w, h)).toBe(expected);
+  });
+});
+
+describe('hasStoredBrand', () => {
+  it('is false for the empty brand ConfigMap even though it has a resourceVersion', () => {
+    const empty = mockEmptyBrandingSettings();
+    expect(empty.resourceVersion).not.toBe('');
+    expect(hasStoredBrand(empty)).toBe(false);
+  });
+
+  it('is true when any text or file is stored', () => {
+    expect(hasStoredBrand(mockBrandingSettings())).toBe(true);
+    expect(hasStoredBrand({ ...mockEmptyBrandingSettings(), aboutText: 'About' })).toBe(true);
+    expect(
+      hasStoredBrand({
+        ...mockEmptyBrandingSettings(),
+        files: mockBrandingSettings().files,
+      }),
+    ).toBe(true);
   });
 });
 

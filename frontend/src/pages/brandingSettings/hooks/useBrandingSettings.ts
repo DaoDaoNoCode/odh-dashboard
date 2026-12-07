@@ -29,8 +29,9 @@ export const getBrandingPollDelay = (
   failedPolls <= 1 ? pollInterval : Math.min(pollInterval * 2 ** (failedPolls - 1), maxInterval);
 
 /**
- * Loads stored branding and polls while the operator applies it (Pending, then Restarting).
- * Once data has loaded successfully, a failed GET retains the cached settings and retries with increasing delays.
+ * Loads stored branding and polls while core-bff has not loaded the stored version yet (Loading),
+ * which takes a few seconds. Once data has loaded successfully, a failed GET retains the cached
+ * settings and retries with increasing delays.
  */
 const useBrandingSettings = (pollInterval = BRANDING_POLL_INTERVAL_MS): UseBrandingSettings => {
   const [settings, setSettingsState] = React.useState<BrandingSettings>();
@@ -60,7 +61,7 @@ const useBrandingSettings = (pollInterval = BRANDING_POLL_INTERVAL_MS): UseBrand
         return undefined;
       }
       if (hasSettingsRef.current) {
-        // When refresh fails (for instance a Pod restart mid-apply), the form still shows the last values.
+        // When refresh fails, the form still shows the last values.
         setFailedPolls((n) => n + 1);
       } else {
         setError(e instanceof BrandingApiError ? e : new BrandingApiError(String(e)));
@@ -84,9 +85,7 @@ const useBrandingSettings = (pollInterval = BRANDING_POLL_INTERVAL_MS): UseBrand
     return () => abortRef.current?.abort();
   }, [refresh]);
 
-  const state = settings?.status.state;
-  const isApplying = state === 'Pending' || state === 'Restarting';
-  const shouldPoll = isApplying || failedPolls > 0;
+  const shouldPoll = settings?.status.state === 'Loading' || failedPolls > 0;
   const delay = getBrandingPollDelay(failedPolls, pollInterval);
   React.useEffect(() => {
     if (!shouldPoll) {

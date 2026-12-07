@@ -13,7 +13,11 @@ export type BrandingFile = {
   sha256: string;
 };
 
-export type BrandingStatusState = 'None' | 'Pending' | 'Restarting' | 'Applied' | 'Invalid';
+/**
+ * Whether core-bff serves the stored brand, from its own load of the brand ConfigMap: None (no brand
+ * stored), Live (served), Loading (not read yet; within a few seconds), Invalid (refused; message says why).
+ */
+export type BrandingStatusState = 'None' | 'Live' | 'Loading' | 'Invalid';
 
 export type BrandingStatus = {
   state: BrandingStatusState;

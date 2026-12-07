@@ -8,7 +8,7 @@ import { pageNotfound } from '../../../pages/pageNotFound';
 import { asProductAdminUser, asProjectAdminUser } from '../../../utils/mockUsers';
 import { SelfSubjectAccessReviewModel } from '../../../utils/models';
 
-const BRANDING_PATH = '/core-bff/api/v1/branding';
+const BRANDING_PATH = '/core-bff/api/v1/branding/default/settings';
 // Narrow enough that the long portal logo error in the layout test wraps to three lines.
 const NARROW_VIEWPORT_WIDTH = 360;
 const LOGO_SVG =
@@ -35,7 +35,7 @@ const interceptBrandingAccess = (allowed: boolean) => {
 
 const interceptStoredFiles = () => {
   cy.intercept(
-    { method: 'GET', pathname: /^\/core-bff\/api\/v1\/branding\/files\// },
+    { method: 'GET', pathname: /^\/core-bff\/api\/v1\/branding\/default\/settings\/files\// },
     {
       headers: { 'content-type': 'image/svg+xml' },
       body: LOGO_SVG,
@@ -64,7 +64,10 @@ describe('Branding settings', () => {
 
     brandingSettings.findProductNameInput().should('have.value', 'Acme AI Cloud');
     brandingSettings.findCurrentImage('logoLight').should('be.visible');
-    brandingSettings.findAppliedStatus().should('exist');
+    brandingSettings
+      .findLiveStatus()
+      .should('contain.text', 'The brand is live.')
+      .and('contain.text', 'Pages that are already open show it after a reload.');
     brandingSettings
       .findChangedInfo()
       .should('contain.text', 'Last saved on this page by admin-user');
@@ -76,7 +79,7 @@ describe('Branding settings', () => {
       .should('have.attr', 'aria-label', 'Remove light logo');
   });
 
-  it('saves a name and a logo, then shows Pending, Restarting and Applied', () => {
+  it('saves a name and a logo, then shows Loading and Live', () => {
     let saved = false;
     let polls = 0;
     cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, (req) => {
@@ -89,7 +92,7 @@ describe('Branding settings', () => {
         polls === 1
           ? mockBrandingSettings({
               resourceVersion: '2',
-              status: { state: 'Restarting', message: '' },
+              status: { state: 'Loading', message: '' },
             })
           : mockBrandingSettings({ resourceVersion: '2' }),
       );
@@ -97,7 +100,7 @@ describe('Branding settings', () => {
     cy.intercept({ method: 'PUT', pathname: BRANDING_PATH }, (req) => {
       saved = true;
       req.reply(
-        mockBrandingSettings({ resourceVersion: '2', status: { state: 'Pending', message: '' } }),
+        mockBrandingSettings({ resourceVersion: '2', status: { state: 'Loading', message: '' } }),
       );
     }).as('saveBranding');
 
@@ -112,7 +115,7 @@ describe('Branding settings', () => {
     brandingSettings.findSaveButton().should('be.enabled').click();
 
     cy.wait('@saveBranding').then((interception) => {
-      expect(interception.request.headers).not.to.have.property('if-match');
+      expect(interception.request.headers['if-match']).to.equal('1');
       expect(interception.request.headers['content-type']).to.contain('multipart/form-data');
       const body = bodyAsText(interception.request.body);
       expect(body).to.contain('name="productName"\r\n\r\nAcme AI Cloud\r\n');
@@ -125,41 +128,59 @@ describe('Branding settings', () => {
     });
 
     brandingSettings
-      .findPendingStatus()
-      .should('contain.text', 'Saved. The dashboard operator is picking up the brand.');
-    brandingSettings
-      .findRestartingStatus()
-      .should('contain.text', 'Saved. The dashboard is restarting to show the new brand.');
-    brandingSettings.findAppliedStatus().should('exist');
-    brandingSettings.findPendingStatus().should('not.exist');
-    brandingSettings.findRestartingStatus().should('not.exist');
+      .findLoadingStatus()
+      .should('contain.text', 'Saved. The brand goes live within a few seconds.');
+    brandingSettings.findLiveStatus().should('exist');
+    brandingSettings.findLoadingStatus().should('not.exist');
   });
 
-  it('shows a failed apply and keeps polling until the brand is applied', () => {
-    let polls = 0;
-    cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, (req) => {
-      polls += 1;
-      req.reply(
-        polls === 1
-          ? mockBrandingSettings({
-              status: {
-                state: 'Restarting',
-                message:
-                  'Applying the brand failed; the dashboard operator retries: patching deployment rhods-dashboard with branding hash',
-              },
-            })
-          : mockBrandingSettings(),
-      );
-    });
+  it('shows why the stored brand is not valid', () => {
+    cy.intercept(
+      { method: 'GET', pathname: BRANDING_PATH },
+      mockBrandingSettings({
+        status: {
+          state: 'Invalid',
+          message:
+            'logoLight: the stored file "logo-light.svg" is not accepted: it is not an accepted SVG',
+        },
+      }),
+    ).as('getBranding');
 
     brandingSettings.visit();
     brandingSettings
-      .findApplyFailedStatus()
-      .should('contain.text', 'Saved, but the dashboard operator could not apply the brand yet.')
-      .and('contain.text', 'patching deployment rhods-dashboard with branding hash');
-    brandingSettings.findRestartingStatus().should('not.exist');
-    brandingSettings.findAppliedStatus().should('exist');
-    brandingSettings.findApplyFailedStatus().should('not.exist');
+      .findInvalidStatus()
+      .should('contain.text', 'The stored brand is not valid.')
+      .and('contain.text', 'The dashboard keeps showing the brand it showed before.')
+      .and('contain.text', 'logoLight: the stored file "logo-light.svg" is not accepted');
+    brandingSettings.findLiveStatus().should('not.exist');
+    brandingSettings.findLoadingStatus().should('not.exist');
+  });
+
+  it('shows the message when the account may not change the brand', () => {
+    cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, mockBrandingSettings());
+    cy.intercept(
+      { method: 'PUT', pathname: BRANDING_PATH },
+      {
+        statusCode: 403,
+        body: {
+          error: {
+            code: 'FORBIDDEN',
+            message: 'your account is not allowed to change the brand settings',
+          },
+        },
+      },
+    ).as('saveBranding');
+
+    brandingSettings.visit();
+    brandingSettings.findProductNameInput().clear().type('Other name');
+    brandingSettings.findSaveButton().click();
+    cy.wait('@saveBranding');
+    brandingSettings
+      .findSaveError()
+      .should('contain.text', 'Saving the branding settings failed')
+      .and('contain.text', 'your account is not allowed to change the brand settings');
+    brandingSettings.findReloadButton().should('not.exist');
+    brandingSettings.findProductNameInput().should('have.value', 'Other name');
   });
 
   it('keeps the form and retries when a status poll fails', () => {
@@ -183,22 +204,22 @@ describe('Branding settings', () => {
     cy.intercept({ method: 'PUT', pathname: BRANDING_PATH }, (req) => {
       saved = true;
       req.reply(
-        mockBrandingSettings({ resourceVersion: '2', status: { state: 'Pending', message: '' } }),
+        mockBrandingSettings({ resourceVersion: '2', status: { state: 'Loading', message: '' } }),
       );
     });
 
     brandingSettings.visit();
     brandingSettings.findProductNameInput().clear().type('Acme AI');
     brandingSettings.findSaveButton().click();
-    brandingSettings.findPendingStatus().should('exist');
+    brandingSettings.findLoadingStatus().should('exist');
 
     brandingSettings
       .findRefreshFailedAlert()
       .should('contain.text', 'Could not refresh the status');
     brandingSettings.findProductNameInput().should('have.value', 'Acme AI Cloud');
-    brandingSettings.findPendingStatus().should('exist');
+    brandingSettings.findLoadingStatus().should('exist');
 
-    brandingSettings.findAppliedStatus().should('exist');
+    brandingSettings.findLiveStatus().should('exist');
     brandingSettings.findRefreshFailedAlert().should('not.exist');
   });
 
@@ -209,7 +230,7 @@ describe('Branding settings', () => {
       req.reply(
         edited
           ? mockBrandingSettings({ resourceVersion: '2', productName: 'Acme Cloud' })
-          : mockBrandingSettings({ status: { state: 'Pending', message: '' } }),
+          : mockBrandingSettings({ status: { state: 'Loading', message: '' } }),
       );
     });
 
@@ -224,7 +245,7 @@ describe('Branding settings', () => {
 
     brandingSettings.findChangedElsewhereAlert().should('contain.text', 'changed elsewhere');
     brandingSettings.findProductNameInput().should('have.value', 'My edit');
-    brandingSettings.findAppliedStatus().should('exist');
+    brandingSettings.findLiveStatus().should('exist');
 
     brandingSettings.findChangedElsewhereReloadButton().click();
     brandingSettings.findProductNameInput().should('have.value', 'Acme Cloud');
@@ -235,7 +256,7 @@ describe('Branding settings', () => {
     cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, mockBrandingSettings());
     cy.intercept(
       { method: 'PUT', pathname: BRANDING_PATH },
-      mockBrandingSettings({ files: {}, status: { state: 'Pending', message: '' } }),
+      mockBrandingSettings({ files: {}, status: { state: 'Loading', message: '' } }),
     ).as('saveBranding');
 
     brandingSettings.visit();
@@ -361,7 +382,7 @@ describe('Branding settings', () => {
       .findResetNotice()
       .should(
         'contain.text',
-        'The default brand returns after the dashboard restarts, about a minute.',
+        'The default brand is back. Pages that are already open show it after a reload.',
       );
     brandingSettings
       .findFieldHelper('productName')

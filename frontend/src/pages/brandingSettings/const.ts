@@ -9,8 +9,6 @@ export const BRANDING_TOTAL_MAX_BYTES = 800 * 1024;
 export const BRANDING_WIDE_LOGO_RATIO = 8;
 export const BRANDING_POLL_INTERVAL_MS = 3000;
 export const BRANDING_POLL_MAX_INTERVAL_MS = 30000;
-/** How long Pending and Restarting may last before the page hints that something is wrong. */
-export const BRANDING_APPLY_HINT_MS = 3 * 60 * 1000;
 
 export const BRANDING_SLOTS: BrandingSlot[] = [
   'logoLight',
@@ -57,15 +55,14 @@ export const BRANDING_DARK_LOGO_FALLBACK: Partial<Record<BrandingSlot, BrandingS
   portalLogoDark: 'portalLogoLight',
 };
 
-export const BRANDING_PENDING_MESSAGE = 'Saved. The dashboard operator is picking up the brand.';
+export const BRANDING_LIVE_MESSAGE = 'The brand is live.';
+export const BRANDING_LIVE_DETAIL =
+  'The dashboard and the MaaS portal show it within a few seconds. Pages that are already open show it after a reload.';
+export const BRANDING_LOADING_MESSAGE = 'Saved. The brand goes live within a few seconds.';
+export const BRANDING_INVALID_MESSAGE =
+  'The stored brand is not valid. The dashboard keeps showing the brand it showed before.';
 export const BRANDING_RESET_MESSAGE =
-  'The default brand returns after the dashboard restarts, about a minute.';
-export const BRANDING_SLOW_APPLY_MESSAGE =
-  'This is taking longer than expected. Check the dashboard operator.';
-export const BRANDING_APPLY_FAILED_MESSAGE =
-  'Saved, but the dashboard operator could not apply the brand yet. It retries on its own.';
-export const BRANDING_RESTARTING_MESSAGE =
-  'Saved. The dashboard is restarting to show the new brand.';
+  'The default brand is back. Pages that are already open show it after a reload.';
 
 /** Who may open the page: the same check the Settings nav entry uses. */
 export const BRANDING_ACCESS_REVIEW: AccessReviewResourceAttributes = {

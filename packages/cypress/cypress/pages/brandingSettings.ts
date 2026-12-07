@@ -119,20 +119,12 @@ class BrandingSettings {
     return cy.findByTestId('branding-reset-confirm');
   }
 
-  findPendingStatus() {
-    return cy.findByTestId('branding-status-pending');
+  findLoadingStatus() {
+    return cy.findByTestId('branding-status-loading');
   }
 
-  findApplyFailedStatus() {
-    return cy.findByTestId('branding-status-apply-failed');
-  }
-
-  findRestartingStatus() {
-    return cy.findByTestId('branding-status-restarting');
-  }
-
-  findAppliedStatus() {
-    return cy.findByTestId('branding-status-applied');
+  findLiveStatus() {
+    return cy.findByTestId('branding-status-live');
   }
 
   findInvalidStatus() {

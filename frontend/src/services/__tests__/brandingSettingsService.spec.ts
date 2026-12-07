@@ -31,7 +31,7 @@ describe('brandingSettingsService', () => {
     const controller = new AbortController();
 
     await expect(getBrandingSettings(controller.signal)).resolves.toStrictEqual(settings);
-    expect(mockedAxios.get).toHaveBeenCalledWith('/core-bff/api/v1/branding', {
+    expect(mockedAxios.get).toHaveBeenCalledWith('/core-bff/api/v1/branding/default/settings', {
       signal: controller.signal,
     });
   });
@@ -46,22 +46,30 @@ describe('brandingSettingsService', () => {
   });
 
   it('puts the form data with If-Match', async () => {
-    const saved = mockBrandingSettings({ status: { state: 'Pending', message: '' } });
+    const saved = mockBrandingSettings({ status: { state: 'Loading', message: '' } });
     mockedAxios.put.mockResolvedValue({ data: saved });
     const formData = new FormData();
 
     await expect(saveBrandingSettings(formData, '42')).resolves.toStrictEqual(saved);
-    expect(mockedAxios.put).toHaveBeenCalledWith('/core-bff/api/v1/branding', formData, {
-      headers: { 'If-Match': '42' },
-    });
+    expect(mockedAxios.put).toHaveBeenCalledWith(
+      '/core-bff/api/v1/branding/default/settings',
+      formData,
+      {
+        headers: { 'If-Match': '42' },
+      },
+    );
   });
 
   it('omits If-Match when nothing is stored', async () => {
     mockedAxios.put.mockResolvedValue({ data: mockBrandingSettings() });
     await saveBrandingSettings(new FormData());
-    expect(mockedAxios.put).toHaveBeenCalledWith('/core-bff/api/v1/branding', expect.anything(), {
-      headers: {},
-    });
+    expect(mockedAxios.put).toHaveBeenCalledWith(
+      '/core-bff/api/v1/branding/default/settings',
+      expect.anything(),
+      {
+        headers: {},
+      },
+    );
   });
 
   it.each([400, 409, 413])('passes on the BFF message of a %d answer', async (status) => {
@@ -73,10 +81,20 @@ describe('brandingSettingsService', () => {
     expect(error.message).toBe('logoLight: the SVG is not accepted');
   });
 
+  it('passes on the message of a save the cluster refused for the caller', async () => {
+    mockedAxios.put.mockRejectedValue(
+      httpError(403, 'your account is not allowed to change the brand settings'),
+    );
+    await expect(saveBrandingSettings(new FormData(), '1')).rejects.toMatchObject({
+      status: 403,
+      message: 'your account is not allowed to change the brand settings',
+    });
+  });
+
   it('deletes with If-Match', async () => {
     mockedAxios.delete.mockResolvedValue({ status: 204 });
     await expect(resetBrandingSettings('7')).resolves.toBeUndefined();
-    expect(mockedAxios.delete).toHaveBeenCalledWith('/core-bff/api/v1/branding', {
+    expect(mockedAxios.delete).toHaveBeenCalledWith('/core-bff/api/v1/branding/default/settings', {
       headers: { 'If-Match': '7' },
     });
   });
@@ -91,7 +109,7 @@ describe('brandingSettingsService', () => {
 
   it('builds the file URL with the hash', () => {
     expect(getBrandingFileUrl('portalFavicon', 'abc')).toBe(
-      '/core-bff/api/v1/branding/files/portalFavicon?v=abc',
+      '/core-bff/api/v1/branding/default/settings/files/portalFavicon?v=abc',
     );
   });
 });

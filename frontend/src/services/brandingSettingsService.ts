@@ -1,9 +1,10 @@
 import axios from '@odh-dashboard/ui-core/utilities/axios';
 import { BrandingSettings, BrandingSlot } from '#~/pages/brandingSettings/types';
 
-const BRANDING_URL = '/core-bff/api/v1/branding';
+/** Settings of the default brand; the only brand today. */
+const BRANDING_URL = '/core-bff/api/v1/branding/default/settings';
 
-/** Raised when a branding endpoint call fails; includes HTTP status so callers can react to 404 and 409. */
+/** Raised when a branding endpoint call fails; includes HTTP status so callers can react to 403, 404 and 409. */
 export class BrandingApiError extends Error {
   status?: number;
 

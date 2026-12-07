@@ -27,14 +27,14 @@ import {
 } from '#~/services/brandingSettingsService';
 import {
   BRANDING_ABOUT_MAX_LENGTH,
-  BRANDING_APPLY_FAILED_MESSAGE,
   BRANDING_DARK_LOGO_FALLBACK,
   BRANDING_FILE_MAX_BYTES,
-  BRANDING_PENDING_MESSAGE,
+  BRANDING_INVALID_MESSAGE,
+  BRANDING_LIVE_DETAIL,
+  BRANDING_LIVE_MESSAGE,
+  BRANDING_LOADING_MESSAGE,
   BRANDING_RESET_MESSAGE,
-  BRANDING_RESTARTING_MESSAGE,
   BRANDING_SLOT_INFO,
-  BRANDING_SLOW_APPLY_MESSAGE,
   BRANDING_TOTAL_MAX_BYTES,
 } from './const';
 import { BrandingFormErrors, BrandingFormValues, BrandingSettings, BrandingSlot } from './types';
@@ -45,12 +45,12 @@ import {
   getBrandingFieldElementId,
   getInitialFormValues,
   hasAnyBrandValue,
+  hasStoredBrand,
   isBrandingFormDirty,
   parseBrandingServerError,
   validateBrandingForm,
 } from './utils';
 import useBrandingImageUrls from './hooks/useBrandingImageUrls';
-import useBrandingApplyTakingLong from './hooks/useBrandingApplyTakingLong';
 import BrandingFileField from './BrandingFileField';
 import ResetBrandingModal from './ResetBrandingModal';
 
@@ -72,58 +72,28 @@ const fileHelperText = (slot: BrandingSlot): string =>
   } KiB.`;
 
 const BrandingStatusAlert: React.FC<{ stored: BrandingSettings }> = ({ stored }) => {
-  const isTakingLong = useBrandingApplyTakingLong(stored);
-  const slowHint = isTakingLong ? (
-    <span data-testid="branding-status-slow">{BRANDING_SLOW_APPLY_MESSAGE}</span>
-  ) : null;
   switch (stored.status.state) {
-    case 'Pending':
+    case 'Loading':
       return (
         <Alert
           variant="info"
           isInline
           isLiveRegion
-          title={BRANDING_PENDING_MESSAGE}
-          data-testid="branding-status-pending"
-        >
-          {slowHint}
-        </Alert>
+          title={BRANDING_LOADING_MESSAGE}
+          data-testid="branding-status-loading"
+        />
       );
-    case 'Restarting':
-      // A message means an apply failed; the operator retries it, so the page keeps polling.
-      if (stored.status.message) {
-        return (
-          <Alert
-            variant="warning"
-            isInline
-            isLiveRegion
-            title={BRANDING_APPLY_FAILED_MESSAGE}
-            data-testid="branding-status-apply-failed"
-          >
-            {stored.status.message}
-          </Alert>
-        );
-      }
-      return (
-        <Alert
-          variant="info"
-          isInline
-          isLiveRegion
-          title={BRANDING_RESTARTING_MESSAGE}
-          data-testid="branding-status-restarting"
-        >
-          {slowHint}
-        </Alert>
-      );
-    case 'Applied':
+    case 'Live':
       return (
         <Alert
           variant="success"
           isInline
           isLiveRegion
-          title="The brand is applied."
-          data-testid="branding-status-applied"
-        />
+          title={BRANDING_LIVE_MESSAGE}
+          data-testid="branding-status-live"
+        >
+          {BRANDING_LIVE_DETAIL}
+        </Alert>
       );
     case 'Invalid':
       return (
@@ -131,7 +101,7 @@ const BrandingStatusAlert: React.FC<{ stored: BrandingSettings }> = ({ stored })
           variant="danger"
           isInline
           isLiveRegion
-          title="The dashboard could not apply this brand."
+          title={BRANDING_INVALID_MESSAGE}
           data-testid="branding-status-invalid"
         >
           {stored.status.message}
@@ -492,7 +462,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
                     isDanger
                     data-testid="branding-reset"
                     onClick={() => setIsResetOpen(true)}
-                    isDisabled={!base.resourceVersion || isSaving}
+                    isDisabled={!hasStoredBrand(base) || isSaving}
                   >
                     Reset to default branding
                   </Button>
@@ -502,7 +472,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
                 <FormHelperText>
                   <HelperText>
                     <HelperTextItem data-testid="branding-save-hint">
-                      {base.resourceVersion
+                      {hasStoredBrand(base)
                         ? 'A brand needs a product name or a file. To go back to the default brand, use Reset to default branding.'
                         : 'The default brand is in use. Enter a product name or choose a file to save a brand.'}
                     </HelperTextItem>

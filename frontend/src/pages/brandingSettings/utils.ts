@@ -127,6 +127,16 @@ export const hasAnyBrandValue = (values: BrandingFormValues, stored?: BrandingSe
   !!values.aboutText.trim() ||
   BRANDING_SLOTS.some((slot) => hasEffectiveFile(slot, values, stored));
 
+/**
+ * Whether the brand ConfigMap holds a brand. The ConfigMap itself always exists (the dashboard
+ * operator creates it empty), so its resourceVersion says nothing about whether a brand is stored.
+ */
+export const hasStoredBrand = (stored: BrandingSettings): boolean =>
+  !!stored.productName ||
+  !!stored.portalName ||
+  !!stored.aboutText ||
+  BRANDING_SLOTS.some((slot) => !!stored.files[slot]);
+
 export const validateBrandingForm = (
   values: BrandingFormValues,
   stored?: BrandingSettings,
@@ -184,7 +194,7 @@ export const isBrandingFormDirty = (
 };
 
 /**
- * FormData payload for PUT /core-bff/api/v1/branding: text fields on every request, one upload
+ * FormData payload for PUT /core-bff/api/v1/branding/default/settings: text fields on every request, one upload
  * part per newly picked file, and a remove entry for each cleared slot without a replacement file.
  */
 export const buildBrandingFormData = (values: BrandingFormValues): FormData => {

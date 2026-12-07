@@ -13,9 +13,11 @@ jest.mock('#~/services/brandingSettingsService', () => ({
 
 const mockGet = jest.mocked(getBrandingSettings);
 
-const pending = mockBrandingSettings({ status: { state: 'Pending', message: '' } });
-const restarting = mockBrandingSettings({ status: { state: 'Restarting', message: '' } });
-const applied = mockBrandingSettings({ status: { state: 'Applied', message: '' } });
+const loading = mockBrandingSettings({ status: { state: 'Loading', message: '' } });
+const live = mockBrandingSettings({ status: { state: 'Live', message: '' } });
+const invalid = mockBrandingSettings({
+  status: { state: 'Invalid', message: 'productName: must not be empty' },
+});
 
 describe('useBrandingSettings', () => {
   beforeEach(() => {
@@ -27,14 +29,14 @@ describe('useBrandingSettings', () => {
   });
 
   it('loads the settings', async () => {
-    mockGet.mockResolvedValue(applied);
+    mockGet.mockResolvedValue(live);
     const renderResult = testHook(useBrandingSettings)(1000);
     expect(renderResult.result.current.loaded).toBe(false);
 
     await renderResult.waitForNextUpdate();
 
     expect(renderResult.result.current).toMatchObject({
-      settings: applied,
+      settings: live,
       loaded: true,
       error: undefined,
       notAvailable: false,
@@ -52,26 +54,27 @@ describe('useBrandingSettings', () => {
     expect(renderResult.result.current.notAvailable).toBe(true);
   });
 
-  it('polls while Pending and Restarting and stops when Applied', async () => {
+  it('polls while Loading and stops when Live', async () => {
     jest.useFakeTimers();
     mockGet
-      .mockResolvedValueOnce(pending)
-      .mockResolvedValueOnce(restarting)
-      .mockResolvedValueOnce(applied);
+      .mockResolvedValueOnce(loading)
+      // Each GET answers with a new object, as the API does.
+      .mockResolvedValueOnce({ ...loading })
+      .mockResolvedValueOnce(live);
     const renderResult = testHook(useBrandingSettings)(1000);
     await renderResult.waitForNextUpdate();
-    expect(renderResult.result.current.settings?.status.state).toBe('Pending');
+    expect(renderResult.result.current.settings?.status.state).toBe('Loading');
 
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
-    expect(renderResult.result.current.settings?.status.state).toBe('Restarting');
+    expect(renderResult.result.current.settings?.status.state).toBe('Loading');
 
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
 
-    expect(renderResult.result.current.settings?.status.state).toBe('Applied');
+    expect(renderResult.result.current.settings?.status.state).toBe('Live');
     expect(mockGet).toHaveBeenCalledTimes(3);
 
     await act(async () => {
@@ -80,9 +83,25 @@ describe('useBrandingSettings', () => {
     expect(mockGet).toHaveBeenCalledTimes(3);
   });
 
+  it.each(['None', 'Live', 'Invalid'] as const)(
+    'does not poll when the state is %s',
+    async (state) => {
+      jest.useFakeTimers();
+      mockGet.mockResolvedValue(
+        state === 'Invalid' ? invalid : mockBrandingSettings({ status: { state, message: '' } }),
+      );
+      const renderResult = testHook(useBrandingSettings)(1000);
+      await renderResult.waitForNextUpdate();
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(mockGet).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('stops polling on unmount', async () => {
     jest.useFakeTimers();
-    mockGet.mockResolvedValue(pending);
+    mockGet.mockResolvedValue(loading);
     const renderResult = testHook(useBrandingSettings)(1000);
     await renderResult.waitForNextUpdate();
 
@@ -94,18 +113,18 @@ describe('useBrandingSettings', () => {
 
   it('stores a saved result and starts polling it', async () => {
     jest.useFakeTimers();
-    mockGet.mockResolvedValueOnce(applied).mockResolvedValueOnce(applied);
+    mockGet.mockResolvedValueOnce(live).mockResolvedValueOnce(live);
     const renderResult = testHook(useBrandingSettings)(1000);
     await renderResult.waitForNextUpdate();
 
-    act(() => renderResult.result.current.setSettings(pending));
-    expect(renderResult.result.current.settings).toBe(pending);
+    act(() => renderResult.result.current.setSettings(loading));
+    expect(renderResult.result.current.settings).toBe(loading);
 
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });
     expect(mockGet).toHaveBeenCalledTimes(2);
-    expect(renderResult.result.current.settings).toBe(applied);
+    expect(renderResult.result.current.settings).toBe(live);
   });
 
   it('should report a failed first load as an error', async () => {
@@ -128,9 +147,9 @@ describe('useBrandingSettings', () => {
     async (status) => {
       jest.useFakeTimers();
       mockGet
-        .mockResolvedValueOnce(pending)
+        .mockResolvedValueOnce(loading)
         .mockRejectedValueOnce(new BrandingApiError('poll failed', status))
-        .mockResolvedValueOnce(applied);
+        .mockResolvedValueOnce(live);
       const renderResult = testHook(useBrandingSettings)(1000);
       await renderResult.waitForNextUpdate();
 
@@ -139,7 +158,7 @@ describe('useBrandingSettings', () => {
       });
       expect(mockGet).toHaveBeenCalledTimes(2);
       expect(renderResult.result.current).toMatchObject({
-        settings: pending,
+        settings: loading,
         error: undefined,
         notAvailable: false,
         refreshFailed: true,
@@ -150,7 +169,7 @@ describe('useBrandingSettings', () => {
       });
       expect(mockGet).toHaveBeenCalledTimes(3);
       expect(renderResult.result.current).toMatchObject({
-        settings: applied,
+        settings: live,
         refreshFailed: false,
       });
     },
@@ -159,7 +178,7 @@ describe('useBrandingSettings', () => {
   it('should back off while polls keep failing', async () => {
     jest.useFakeTimers();
     mockGet
-      .mockResolvedValueOnce(pending)
+      .mockResolvedValueOnce(loading)
       .mockRejectedValue(new BrandingApiError('poll failed', 503));
     const renderResult = testHook(useBrandingSettings)(1000);
     await renderResult.waitForNextUpdate();
@@ -180,7 +199,7 @@ describe('useBrandingSettings', () => {
       expect(mockGet).toHaveBeenCalledTimes(calls);
     }
     expect(renderResult.result.current.refreshFailed).toBe(true);
-    expect(renderResult.result.current.settings).toBe(pending);
+    expect(renderResult.result.current.settings).toBe(loading);
   });
 });
 
