@@ -167,16 +167,6 @@ func TestIntegration_ProductionWatchEventsEnqueue(t *testing.T) {
 	waitForDashboardRequest(t, requests)
 	settleDashboardRequests(requests)
 
-	// RHAISTRAT-3163 POC: branding settings ConfigMap watch keys off the object name, not labels.
-	brandingSettings := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: ctrlpkg.BrandingSettingsConfigMapName, Namespace: integrationNamespace}, Data: map[string]string{"productName": "Acme"}}
-	require.NoError(t, k8sClient.Create(ctx, brandingSettings))
-	t.Cleanup(func() { deleteIgnoreNotFound(t, brandingSettings) })
-	waitForDashboardRequest(t, requests)
-	settleDashboardRequests(requests)
-	require.NoError(t, k8sClient.Delete(ctx, brandingSettings))
-	waitForDashboardRequest(t, requests)
-	settleDashboardRequests(requests)
-
 	unrelatedConfig := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "unrelated-production-config", Namespace: integrationNamespace}, Data: map[string]string{"value": "1"}}
 	require.NoError(t, k8sClient.Create(ctx, unrelatedConfig))
 	t.Cleanup(func() { deleteIgnoreNotFound(t, unrelatedConfig) })

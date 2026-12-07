@@ -243,9 +243,6 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: core-bff-tmp
-            - mountPath: /etc/dashboard-branding
-              name: dashboard-branding
-              readOnly: true
             - mountPath: /etc/tls/private
               name: proxy-tls
               readOnly: true
@@ -266,7 +263,7 @@ spec:
             - '--auth-token-header=x-forwarded-access-token'
             - '--auth-token-prefix='
             - '--port=8943'
-            - '--branding-dir=/etc/dashboard-branding'
+            - '--branding-ui=dashboard'
             # RHAISTRAT-3163 POC: branding admin API under Settings > Branding. Enabled here on
             # this dashboard's core-bff only—the MaaS portal core-bff serves org users and omits it.
             - '--enable-branding-admin-api'
@@ -294,10 +291,6 @@ spec:
         - name: proxy-tls
           secret:
             secretName: dashboard-proxy-tls
-        - name: dashboard-branding
-          configMap:
-            name: dashboard-branding
-            optional: true
         - name: kube-rbac-proxy-config
           configMap:
             name: kube-rbac-proxy-config

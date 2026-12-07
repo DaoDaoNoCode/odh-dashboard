@@ -324,6 +324,7 @@ func (r *DashboardReconciler) renderMaaSPortalBundle(ctx context.Context, dashbo
 		return nil, fmt.Errorf("getting operator namespaces: %w", err)
 	}
 	rendered = setMaaSPortalOperatorSubscriptionNamespaces(rendered, r.Namespace)
+	setMaaSPortalBrandNamespace(rendered, r.brandNamespace())
 	return filterMaaSPortalResources(rendered, operatorNamespaces), nil
 }
 
@@ -436,6 +437,7 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalRBACResources(ctx context.C
 		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleList{}),
 		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleBindingList{}),
 		r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx),
+		r.deleteLabeledMaaSPortalBrandRBACResources(ctx),
 	)
 }
 

@@ -114,8 +114,6 @@ var ScopedOdhDashboardConfigByObject = scopedOdhDashboardConfigByObject
 
 const OdhDashboardConfigName = odhDashboardConfigName
 
-const BrandingSettingsConfigMapName = brandingSettingsConfigMapName
-
 func SetReconcileObserver(options *Options, observer func(ctrl.Request), observerOnly bool) {
 	options.reconcileObserver = observer
 	options.reconcileObserverOnly = observerOnly

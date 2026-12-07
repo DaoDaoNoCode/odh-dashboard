@@ -9,7 +9,6 @@ import (
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
 	"github.com/opendatahub-io/odh-platform-utilities/pkg/controller/conditions"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
@@ -48,12 +47,8 @@ func (l rhoaiDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alp
 	}
 	r.setMaaSPortalModuleCondition(cm, dashboard, features.statuses)
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, features.statuses, observabilityConfigResolved)
-	if brandingErr := r.reconcileBranding(ctx, dashboard); brandingErr != nil {
-		log.FromContext(ctx).Error(brandingErr, "Failed to reconcile branding")
-		portalErr = errors.Join(portalErr, brandingErr)
-		portalRetryAfter = minNonZeroDuration(portalRetryAfter, maasPortalRetryInterval)
-	}
-	result, reconcileErr := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter), l.availabilityTarget())
+	brandRetryAfter := r.reconcileDefaultBrand(ctx)
+	result, reconcileErr := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, minNonZeroDuration(portalRetryAfter, configRetryAfter, brandRetryAfter), l.availabilityTarget())
 	// Portal operation failures have their own condition and fixed retry. Keep
 	// controller-runtime's normal requeue cadence while withholding generation
 	// acknowledgement until the independent portal operand succeeds.
@@ -92,13 +87,9 @@ func (l rhoaiDashboardLifecycle) Remove(ctx context.Context, dashboard *v1alpha1
 	}
 	portalRetryAfter, portalErr := r.reconcileMaaSPortalOperandWithError(ctx, dashboard, cm, statuses, observabilityConfigResolved)
 	portalRetryAfter = minNonZeroDuration(portalRetryAfter, observabilityRetryAfter)
-	// Branding is applied here and on the Managed reconcile path so portal-only
-	// installs still receive brand assets. Execute before teardown—the operator-
-	// generated dashboard ConfigMap tags part-of=dashboard and teardown deletes it.
-	if brandingErr := r.reconcileBranding(ctx, dashboard); brandingErr != nil {
-		log.FromContext(ctx).Error(brandingErr, "Failed to reconcile branding")
-		portalErr = errors.Join(portalErr, brandingErr)
-		portalRetryAfter = minNonZeroDuration(portalRetryAfter, maasPortalRetryInterval)
+	if portalManaged {
+		// A portal-only install still reads the brand ConfigMap.
+		portalRetryAfter = minNonZeroDuration(portalRetryAfter, r.reconcileDefaultBrand(ctx))
 	}
 
 	preserveObservability := portalManaged && (!observabilityConfigResolved || (dashboard.Spec.Observability != nil && dashboard.Spec.Observability.Enabled))
