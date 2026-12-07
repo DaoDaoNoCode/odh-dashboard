@@ -7,6 +7,7 @@ import {
   getFileExtension,
   hasAnyBrandValue,
   hasStoredBrand,
+  hasStoredData,
   isBrandingFormDirty,
   isWideLogo,
   parseBrandingServerError,
@@ -236,6 +237,19 @@ describe('hasStoredBrand', () => {
       hasStoredBrand({
         ...mockEmptyBrandingSettings(),
         files: mockBrandingSettings().files,
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('hasStoredData', () => {
+  it('counts refused data, such as only unknown keys, as something Reset clears', () => {
+    expect(hasStoredData(mockEmptyBrandingSettings())).toBe(false);
+    expect(hasStoredData(mockBrandingSettings())).toBe(true);
+    expect(
+      hasStoredData({
+        ...mockEmptyBrandingSettings(),
+        status: { state: 'Invalid', message: 'unknown key productname' },
       }),
     ).toBe(true);
   });

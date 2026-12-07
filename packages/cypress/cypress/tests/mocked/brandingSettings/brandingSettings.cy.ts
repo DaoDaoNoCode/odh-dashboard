@@ -66,7 +66,8 @@ describe('Branding settings', () => {
     brandingSettings.findCurrentImage('logoLight').should('be.visible');
     brandingSettings
       .findLiveStatus()
-      .should('contain.text', 'The brand is live.')
+      .should('contain.text', 'This dashboard serves the stored brand.')
+      .and('contain.text', 'Other dashboard pods and the MaaS portal, where installed, load it')
       .and('contain.text', 'Pages that are already open show it after a reload.');
     brandingSettings
       .findChangedInfo()
@@ -129,7 +130,7 @@ describe('Branding settings', () => {
 
     brandingSettings
       .findLoadingStatus()
-      .should('contain.text', 'Saved. The brand goes live within a few seconds.');
+      .should('contain.text', 'This dashboard has not loaded the stored brand yet.');
     brandingSettings.findLiveStatus().should('exist');
     brandingSettings.findLoadingStatus().should('not.exist');
   });
@@ -150,10 +151,57 @@ describe('Branding settings', () => {
     brandingSettings
       .findInvalidStatus()
       .should('contain.text', 'The stored brand is not valid.')
-      .and('contain.text', 'The dashboard keeps showing the brand it showed before.')
+      .and('contain.text', 'This dashboard keeps serving the brand it served before.')
       .and('contain.text', 'logoLight: the stored file "logo-light.svg" is not accepted');
     brandingSettings.findLiveStatus().should('not.exist');
     brandingSettings.findLoadingStatus().should('not.exist');
+  });
+
+  it('offers Reset when the stored data holds only keys core-bff does not know', () => {
+    cy.intercept(
+      { method: 'GET', pathname: BRANDING_PATH },
+      {
+        ...mockEmptyBrandingSettings(),
+        status: { state: 'Invalid', message: 'productname: unknown key' },
+      },
+    );
+    brandingSettings.visit();
+    brandingSettings.findInvalidStatus().should('contain.text', 'productname: unknown key');
+    brandingSettings.findProductNameInput().should('have.value', '');
+    brandingSettings.findResetButton().should('be.enabled');
+    brandingSettings
+      .findSaveHint()
+      .should('contain.text', 'The stored brand settings are not valid.')
+      .and('not.contain.text', 'The default brand is in use');
+  });
+
+  it('stops checking after repeated Loading answers and checks again on request', () => {
+    cy.clock().as('clock');
+    let answer = mockBrandingSettings({ status: { state: 'Loading', message: '' } });
+    cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, (req) => {
+      req.reply(answer);
+    }).as('getBranding');
+    // The accessibility check in visit() needs running timers; it runs at the end instead.
+    brandingSettings.visit(false);
+    cy.wait('@getBranding');
+    brandingSettings.findLoadingStatus().should('exist');
+    for (let i = 1; i < 10; i++) {
+      cy.tick(3000);
+      cy.wait('@getBranding');
+    }
+    brandingSettings.findUnknownStatus().should('exist');
+    brandingSettings.findLoadingStatus().should('not.exist');
+    cy.tick(30000);
+    cy.get('@getBranding.all').should('have.length', 10);
+
+    cy.then(() => {
+      answer = mockBrandingSettings();
+    });
+    brandingSettings.findCheckAgainButton().click();
+    brandingSettings.findLiveStatus().should('exist');
+    brandingSettings.findUnknownStatus().should('not.exist');
+    cy.get<sinon.SinonFakeTimers>('@clock').then((clock) => clock.restore());
+    cy.testA11y();
   });
 
   it('shows the message when the account may not change the brand', () => {
@@ -382,7 +430,7 @@ describe('Branding settings', () => {
       .findResetNotice()
       .should(
         'contain.text',
-        'The default brand is back. Pages that are already open show it after a reload.',
+        'This dashboard is back to the default brand. Other dashboard pods and the MaaS portal, where installed, switch within about 5 seconds.',
       );
     brandingSettings
       .findFieldHelper('productName')

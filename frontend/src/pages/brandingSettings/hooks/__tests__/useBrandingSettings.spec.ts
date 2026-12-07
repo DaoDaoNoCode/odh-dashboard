@@ -201,6 +201,76 @@ describe('useBrandingSettings', () => {
     expect(renderResult.result.current.refreshFailed).toBe(true);
     expect(renderResult.result.current.settings).toBe(loading);
   });
+
+  it('should stop polling after the attempt bound while the status stays Loading, and check again on retry', async () => {
+    jest.useFakeTimers();
+    mockGet.mockImplementation(() => Promise.resolve({ ...loading }));
+    const renderResult = testHook(useBrandingSettings)(1000, 3);
+    await renderResult.waitForNextUpdate();
+    expect(renderResult.result.current.checkStopped).toBe(false);
+
+    for (let i = 0; i < 2; i++) {
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+    }
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(renderResult.result.current.checkStopped).toBe(true);
+
+    await act(async () => {
+      jest.advanceTimersByTime(10000);
+    });
+    expect(mockGet).toHaveBeenCalledTimes(3);
+
+    mockGet.mockResolvedValue(live);
+    await act(async () => {
+      renderResult.result.current.retryCheck();
+    });
+    expect(mockGet).toHaveBeenCalledTimes(4);
+    expect(renderResult.result.current).toMatchObject({ checkStopped: false, settings: live });
+  });
+
+  it('should stop polling after the attempt bound while polls keep failing', async () => {
+    jest.useFakeTimers();
+    mockGet
+      .mockResolvedValueOnce(loading)
+      .mockRejectedValue(new BrandingApiError('poll failed', 503));
+    const renderResult = testHook(useBrandingSettings)(1000, 3);
+    await renderResult.waitForNextUpdate();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(mockGet).toHaveBeenCalledTimes(3);
+    expect(renderResult.result.current).toMatchObject({
+      checkStopped: true,
+      refreshFailed: false,
+      settings: loading,
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(60000);
+    });
+    expect(mockGet).toHaveBeenCalledTimes(3);
+  });
+
+  it('should start counting again after a save', async () => {
+    jest.useFakeTimers();
+    mockGet.mockImplementation(() => Promise.resolve({ ...loading }));
+    const renderResult = testHook(useBrandingSettings)(1000, 2);
+    await renderResult.waitForNextUpdate();
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(renderResult.result.current.checkStopped).toBe(true);
+
+    act(() => renderResult.result.current.setSettings({ ...loading }));
+    expect(renderResult.result.current.checkStopped).toBe(false);
+  });
 });
 
 describe('getBrandingPollDelay', () => {

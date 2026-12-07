@@ -131,6 +131,14 @@ class BrandingSettings {
     return cy.findByTestId('branding-status-invalid');
   }
 
+  findUnknownStatus() {
+    return cy.findByTestId('branding-status-unknown');
+  }
+
+  findCheckAgainButton() {
+    return cy.findByTestId('branding-check-retry');
+  }
+
   findChangedInfo() {
     return cy.findByTestId('branding-changed');
   }

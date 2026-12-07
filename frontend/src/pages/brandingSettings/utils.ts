@@ -137,6 +137,13 @@ export const hasStoredBrand = (stored: BrandingSettings): boolean =>
   !!stored.aboutText ||
   BRANDING_SLOTS.some((slot) => !!stored.files[slot]);
 
+/**
+ * Whether the brand ConfigMap holds anything Reset would clear: a brand, or data core-bff refused,
+ * such as only unknown keys, which shows no values on the page.
+ */
+export const hasStoredData = (stored: BrandingSettings): boolean =>
+  hasStoredBrand(stored) || stored.status.state === 'Invalid';
+
 export const validateBrandingForm = (
   values: BrandingFormValues,
   stored?: BrandingSettings,

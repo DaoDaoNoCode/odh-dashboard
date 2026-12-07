@@ -9,8 +9,17 @@ import { BRANDING_ACCESS_REVIEW } from './const';
 import type { BrandingSettings as StoredBranding } from './types';
 
 const BrandingSettings: React.FC = () => {
-  const { settings, loaded, error, notAvailable, refreshFailed, refresh, setSettings } =
-    useBrandingSettings();
+  const {
+    settings,
+    loaded,
+    error,
+    notAvailable,
+    refreshFailed,
+    checkStopped,
+    retryCheck,
+    refresh,
+    setSettings,
+  } = useBrandingSettings();
   // Increments on save and reload to remount the form with the stored values; changes made
   // elsewhere reach the form through `stored` without a remount, so edits are not lost.
   const [formKey, setFormKey] = React.useState(0);
@@ -62,6 +71,8 @@ const BrandingSettings: React.FC = () => {
           key={formKey}
           stored={settings}
           refreshFailed={refreshFailed}
+          checkStopped={checkStopped}
+          onRetryCheck={retryCheck}
           showResetNotice={wasReset && settings.status.state === 'None'}
           onSaved={onSaved}
           onReload={onReload}

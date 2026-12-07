@@ -9,6 +9,11 @@ export const BRANDING_TOTAL_MAX_BYTES = 800 * 1024;
 export const BRANDING_WIDE_LOGO_RATIO = 8;
 export const BRANDING_POLL_INTERVAL_MS = 3000;
 export const BRANDING_POLL_MAX_INTERVAL_MS = 30000;
+/**
+ * Polls in a row that may end without a settled status (still Loading, or the GET failed) before
+ * the page stops and offers to check again.
+ */
+export const BRANDING_POLL_MAX_ATTEMPTS = 10;
 
 export const BRANDING_SLOTS: BrandingSlot[] = [
   'logoLight',
@@ -55,14 +60,25 @@ export const BRANDING_DARK_LOGO_FALLBACK: Partial<Record<BrandingSlot, BrandingS
   portalLogoDark: 'portalLogoLight',
 };
 
-export const BRANDING_LIVE_MESSAGE = 'The brand is live.';
+// The status comes from the core-bff that answered: it knows what it serves, not what other
+// dashboard pods or the MaaS portal serve.
+export const BRANDING_LIVE_MESSAGE = 'This dashboard serves the stored brand.';
 export const BRANDING_LIVE_DETAIL =
-  'The dashboard and the MaaS portal show it within a few seconds. Pages that are already open show it after a reload.';
-export const BRANDING_LOADING_MESSAGE = 'Saved. The brand goes live within a few seconds.';
+  'Other dashboard pods and the MaaS portal, where installed, load it within about 5 seconds. Pages that are already open show it after a reload.';
+export const BRANDING_LOADING_MESSAGE = 'This dashboard has not loaded the stored brand yet.';
+export const BRANDING_LOADING_DETAIL = 'It checks for changes about every 5 seconds.';
 export const BRANDING_INVALID_MESSAGE =
-  'The stored brand is not valid. The dashboard keeps showing the brand it showed before.';
+  'The stored brand is not valid. This dashboard keeps serving the brand it served before.';
+export const BRANDING_STORED_MESSAGE = 'The stored brand is valid.';
+export const BRANDING_STORED_DETAIL =
+  'This server does not serve a dashboard page, so it cannot say whether the brand is shown.';
+export const BRANDING_CHECK_STOPPED_MESSAGE =
+  'Could not check whether this dashboard serves the stored brand.';
+export const BRANDING_CHECK_STOPPED_DETAIL = 'The page stopped checking after several tries.';
 export const BRANDING_RESET_MESSAGE =
-  'The default brand is back. Pages that are already open show it after a reload.';
+  'This dashboard is back to the default brand. Other dashboard pods and the MaaS portal, where installed, switch within about 5 seconds. Pages that are already open show it after a reload.';
+export const BRANDING_INVALID_HINT =
+  'The stored brand settings are not valid. Save a brand, or use Reset to default branding.';
 
 /** Who may open the page: the same check the Settings nav entry uses. */
 export const BRANDING_ACCESS_REVIEW: AccessReviewResourceAttributes = {

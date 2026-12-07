@@ -15,9 +15,10 @@ export type BrandingFile = {
 
 /**
  * Whether core-bff serves the stored brand, from its own load of the brand ConfigMap: None (no brand
- * stored), Live (served), Loading (not read yet; within a few seconds), Invalid (refused; message says why).
+ * stored), Live (served), Loading (not read yet; within a few seconds), Invalid (refused; message
+ * says why), Stored (valid, but this core-bff serves no UI, so it cannot say whether it is shown).
  */
-export type BrandingStatusState = 'None' | 'Live' | 'Loading' | 'Invalid';
+export type BrandingStatusState = 'None' | 'Live' | 'Loading' | 'Invalid' | 'Stored';
 
 export type BrandingStatus = {
   state: BrandingStatusState;
