@@ -26,13 +26,17 @@ import (
 const (
 	// brandPollInterval controls how frequently each core-bff instance probes the brand ConfigMap resourceVersion.
 	brandPollInterval = 5 * time.Second
-	// brandReadTimeout caps a single probe so a wedged API server cannot block the loader indefinitely.
+	// brandReadTimeout caps one read (a poll, or the read a settings request makes) so a hanging API
+	// server cannot hold up the poller, a page request or shutdown.
 	brandReadTimeout = 10 * time.Second
 )
 
 // brandView captures one frozen snapshot from the loader. Consumers load it once via atomic.Pointer, which
 // guarantees the brand and the HTML derived from it are always a matched pair.
 type brandView struct {
+	// gen counts the snapshots stored so far. A load that started at one gen is applied only while
+	// gen is unchanged; see applyIfCurrent.
+	gen uint64
 	// loaded stays false until the inaugural ConfigMap read completes successfully.
 	loaded bool
 	// seen holds the last observed resourceVersion; empty when no ConfigMap is present.
@@ -56,16 +60,22 @@ type brandLoader struct {
 	store  repositories.BrandingSettingsStore
 	logger *slog.Logger
 	// page holds index.html from the static bundle, read once at startup; nil when that directory lacks the file.
-	page     []byte
-	interval time.Duration
+	page        []byte
+	interval    time.Duration
+	readTimeout time.Duration
 
-	// mu orders refresh and swap so stale reads cannot overwrite fresher state.
+	// mu serialises the swap only. Reads from the API server happen outside it, so a hanging read
+	// blocks just its own caller.
 	mu   sync.Mutex
 	view atomic.Pointer[brandView]
+	// readFailing is true from the first failed read until a read works again, so a lasting failure
+	// is logged once instead of on every poll.
+	readFailing atomic.Bool
 }
 
 func newBrandLoader(key string, ui branding.UI, store repositories.BrandingSettingsStore, page []byte, logger *slog.Logger) *brandLoader {
-	l := &brandLoader{key: key, ui: ui, store: store, page: page, logger: logger, interval: brandPollInterval}
+	l := &brandLoader{key: key, ui: ui, store: store, page: page, logger: logger,
+		interval: brandPollInterval, readTimeout: brandReadTimeout}
 	l.view.Store(&brandView{empty: true})
 	return l
 }
@@ -73,34 +83,73 @@ func newBrandLoader(key string, ui branding.UI, store repositories.BrandingSetti
 // current yields the snapshot request handlers should trust. The pointer is never nil.
 func (l *brandLoader) current() *brandView { return l.view.Load() }
 
-// refresh fetches resourceVersion and, when it differs, reloads the ConfigMap. Failures leave the
-// previously published brand untouched.
+// refresh reads the resourceVersion and, when it differs from the one last seen, the whole
+// ConfigMap, bounded by readTimeout. Failures leave the served brand untouched. The reads run
+// without the lock; the result is applied only if no other load landed meanwhile.
 func (l *brandLoader) refresh(ctx context.Context) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, l.readTimeout)
+	defer cancel()
+	start := l.current()
 	version, err := l.store.Version(ctx, l.key)
 	if err != nil {
+		l.readFailed(err)
 		return err
 	}
-	if cur := l.current(); cur.loaded && cur.seen == version {
+	if start.loaded && start.seen == version {
+		l.readWorked()
 		return nil
 	}
 	var stored *repositories.StoredBranding
 	if version != "" {
 		if stored, err = l.store.Get(ctx, l.key); err != nil {
+			l.readFailed(err)
 			return err
 		}
 	}
-	l.applyLocked(stored)
+	l.readWorked()
+	l.applyIfCurrent(start.gen, stored)
 	return nil
 }
 
-// apply ingests a ConfigMap the caller just persisted (save or reset) so the replica that wrote it
-// reflects the change immediately without waiting for the poll loop.
-func (l *brandLoader) apply(stored *repositories.StoredBranding) {
+// applySaved serves what a save or reset just wrote, so the replica that wrote it shows the change
+// at once. gen is the snapshot generation taken before the write. If another load landed during
+// the write, which of the two is newer is unknown (resourceVersions are not ordered), so it reads
+// again instead: a read that starts after the write sees that write or a later one.
+func (l *brandLoader) applySaved(ctx context.Context, gen uint64, stored *repositories.StoredBranding) {
+	if l.applyIfCurrent(gen, stored) {
+		return
+	}
+	_ = l.refresh(ctx)
+}
+
+// applyIfCurrent applies stored only if no snapshot was stored since generation gen, so a read or
+// write that finished earlier cannot replace a load that landed after it started.
+func (l *brandLoader) applyIfCurrent(gen uint64, stored *repositories.StoredBranding) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.current().gen != gen {
+		return false
+	}
 	l.applyLocked(stored)
+	return true
+}
+
+// readFailed logs the first failure of a run of failed reads. A cancelled context (a page that
+// went away, or shutdown) is not a failure.
+func (l *brandLoader) readFailed(err error) {
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	if !l.readFailing.Swap(true) {
+		l.logger.Warn("brand read failed; keeping the current brand (logged again only after a read works)",
+			slog.String("brand", l.key), slog.Any("error", err))
+	}
+}
+
+func (l *brandLoader) readWorked() {
+	if l.readFailing.Swap(false) {
+		l.logger.Info("brand read works again", slog.String("brand", l.key))
+	}
 }
 
 func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
@@ -109,7 +158,7 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 		if !cur.loaded || cur.seen != "" || cur.brand != nil {
 			l.logger.Info("no brand stored; serving the default page", slog.String("brand", l.key))
 		}
-		l.view.Store(&brandView{loaded: true, empty: true})
+		l.view.Store(&brandView{gen: cur.gen + 1, loaded: true, empty: true})
 		return
 	}
 	rv := stored.ResourceVersion
@@ -130,7 +179,7 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 			return
 		}
 	}
-	l.view.Store(&brandView{loaded: true, seen: rv, empty: parsed == nil, version: rv, brand: brand, index: index})
+	l.view.Store(&brandView{gen: cur.gen + 1, loaded: true, seen: rv, empty: parsed == nil, version: rv, brand: brand, index: index})
 	if brand == nil {
 		l.logger.Info("brand loaded; nothing to serve for this UI", slog.String("brand", l.key), slog.String("version", rv))
 		return
@@ -142,7 +191,7 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 // refuse marks rv as unusable while continuing to expose whatever brand was active beforehand.
 func (l *brandLoader) refuse(cur *brandView, rv, reason string) {
 	next := *cur
-	next.loaded, next.seen, next.empty, next.refused = true, rv, false, reason
+	next.gen, next.loaded, next.seen, next.empty, next.refused = cur.gen+1, true, rv, false, reason
 	l.view.Store(&next)
 	l.logger.Warn("stored brand refused; keeping the brand served before",
 		slog.String("brand", l.key), slog.String("version", rv), slog.String("reason", reason),
@@ -163,12 +212,9 @@ func (l *brandLoader) run(ctx context.Context) {
 	}
 }
 
+// poll runs one refresh; refresh bounds it and logs failures.
 func (l *brandLoader) poll(ctx context.Context) {
-	readCtx, cancel := context.WithTimeout(ctx, brandReadTimeout)
-	defer cancel()
-	if err := l.refresh(readCtx); err != nil && !errors.Is(err, context.Canceled) {
-		l.logger.Warn("brand read failed; keeping the current brand", slog.String("brand", l.key), slog.Any("error", err))
-	}
+	_ = l.refresh(ctx)
 }
 
 // status reports whether this core-bff instance is aligned with the cluster ConfigMap at storedVersion ("" if missing).
@@ -211,15 +257,17 @@ func (app *App) brandLoaderFor(brand string) *brandLoader {
 	return app.brands
 }
 
-// initBranding wires the loader when core-bff hosts a branded UI (--branding-ui) or exposes the admin
-// settings API, then starts the background poller. The initial refresh runs before NewApp returns so
-// cluster branding is live from request one. A botched first read is logged only; polls keep trying while the default page is shown.
+// initBranding wires the loader when core-bff serves a UI (--branding-ui), then starts the
+// background poller. Without a UI there is no loader and no service-account read; the settings API
+// then reports only whether the stored brand is valid. The initial refresh runs before NewApp
+// returns so the brand is served from the first request. A failed first read is logged only; polls
+// keep trying while the default page is shown.
 func (app *App) initBranding() error {
 	ui, err := branding.ParseUI(app.config.BrandingUI)
 	if err != nil {
 		return fmt.Errorf("invalid --branding-ui: %w", err)
 	}
-	if ui == branding.UINone && !app.config.EnableBrandingAdminAPI {
+	if ui == branding.UINone {
 		app.logger.Info("branding off: no --branding-ui")
 		return nil
 	}
@@ -228,7 +276,7 @@ func (app *App) initBranding() error {
 		return nil
 	}
 	var page []byte
-	if ui != branding.UINone && app.config.StaticAssetsDir != "" {
+	if app.config.StaticAssetsDir != "" {
 		page, err = os.ReadFile(path.Join(app.config.StaticAssetsDir, constants.IndexHTMLFileName))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("read index.html for branding: %w", err)

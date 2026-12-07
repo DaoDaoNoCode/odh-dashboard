@@ -204,11 +204,13 @@ type EnvConfig struct {
 	BrandingUI string
 
 	// BrandingNamespace holds the brand ConfigMaps (dashboard-brand-<brand>). Empty means
-	// Namespace, the applications namespace. RHAISTRAT-3163 POC.
+	// Namespace, the applications namespace. The dashboard operator creates the ConfigMap and the
+	// portal's read grant in the applications namespace, fixed in its code today, so leave this at
+	// its default until the operator reads the same setting. RHAISTRAT-3163 POC.
 	BrandingNamespace string
 
-	// EnableBrandingAdminAPI registers the admin branding settings API (/api/v1/branding) on
-	// OpenShift. Off by default. RHAISTRAT-3163 POC.
+	// EnableBrandingAdminAPI registers the admin branding settings API
+	// (/api/v1/branding/{brand}/settings) on OpenShift. Off by default. RHAISTRAT-3163 POC.
 	EnableBrandingAdminAPI bool
 
 	// DevUser is the username injected when DevMode is true and no upstream identity is present.

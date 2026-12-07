@@ -72,7 +72,7 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
 
   it('should describe every status state the BFF reports', () => {
     const ref = '#/components/schemas/BrandingStatus';
-    for (const state of ['None', 'Live', 'Loading', 'Invalid']) {
+    for (const state of ['None', 'Live', 'Loading', 'Invalid', 'Stored']) {
       expect({ state, message: '' }).toMatchContract(apiSchema, { ref });
     }
     for (const state of ['Pending', 'Applied', 'Unknown']) {

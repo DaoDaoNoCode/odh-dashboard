@@ -67,25 +67,33 @@ func (app *App) brandParam(w http.ResponseWriter, r *http.Request, ps httprouter
 }
 
 // brandingStatus says whether this core-bff serves stored. When its loader has not read that
-// version yet, it reads it now, so the page shows the result of the load right away.
+// version yet, it reads it now (bounded, and logged by the loader), so the page shows the result of
+// the load right away. A core-bff without a loader serves no UI and reports only whether stored
+// is valid.
 func (app *App) brandingStatus(r *http.Request, brand string, stored *repositories.StoredBranding) models.BrandingStatus {
+	l := app.brandLoaderFor(brand)
+	if l == nil {
+		return storedBrandingStatus(stored)
+	}
 	version := ""
 	if stored != nil {
 		version = stored.ResourceVersion
 	}
-	l := app.brandLoaderFor(brand)
-	if l == nil {
-		if stored.Empty() {
-			return models.BrandingStatus{State: models.BrandingStateNone}
-		}
-		return models.BrandingStatus{State: models.BrandingStateLoading}
-	}
 	if cur := l.current(); !cur.loaded || cur.seen != version {
-		if err := l.refresh(r.Context()); err != nil {
-			httpcontract.Log(app.logger, r).Warn("brand read failed", "brand", brand, "error", err)
-		}
+		_ = l.refresh(r.Context())
 	}
 	return l.status(version, stored.Empty())
+}
+
+// storedBrandingStatus checks stored with the rules a load uses, for a core-bff that serves no UI.
+func storedBrandingStatus(stored *repositories.StoredBranding) models.BrandingStatus {
+	if stored.Empty() {
+		return models.BrandingStatus{State: models.BrandingStateNone}
+	}
+	if _, err := branding.ParseStored(stored.Data, stored.BinaryData); err != nil {
+		return models.BrandingStatus{State: models.BrandingStateInvalid, Message: err.Error()}
+	}
+	return models.BrandingStatus{State: models.BrandingStateStored}
 }
 
 // GetBrandingSettingsHandler responds with the stored brand and whether this core-bff serves it.
@@ -194,14 +202,19 @@ func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Reque
 		app.serverErrorResponse(w, r, err)
 		return
 	}
+	l := app.brandLoaderFor(brand)
+	var gen uint64
+	if l != nil {
+		gen = l.current().gen
+	}
 	saved, err := store.Save(r.Context(), brand, content, username, brandingIfMatch(r))
 	if err != nil {
 		app.brandingFailure(w, r, err)
 		return
 	}
 	app.logBrandingChange(r, username, brandingActionSave, &content)
-	if l := app.brandLoaderFor(brand); l != nil {
-		l.apply(saved)
+	if l != nil {
+		l.applySaved(r.Context(), gen, saved)
 	}
 	app.writeBrandingSettings(w, r, saved, app.brandingStatus(r, brand, saved))
 }
@@ -219,6 +232,11 @@ func (app *App) ResetBrandingSettingsHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	ifMatch := brandingIfMatch(r)
+	l := app.brandLoaderFor(brand)
+	var gen uint64
+	if l != nil {
+		gen = l.current().gen
+	}
 	reset, err := app.repositories.BrandingSettings.Reset(r.Context(), brand, username, ifMatch)
 	if err != nil {
 		app.brandingFailure(w, r, err)
@@ -227,8 +245,8 @@ func (app *App) ResetBrandingSettingsHandler(w http.ResponseWriter, r *http.Requ
 	if reset.ResourceVersion != ifMatch {
 		app.logBrandingChange(r, username, brandingActionReset, nil)
 	}
-	if l := app.brandLoaderFor(brand); l != nil {
-		l.apply(reset)
+	if l != nil {
+		l.applySaved(r.Context(), gen, reset)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

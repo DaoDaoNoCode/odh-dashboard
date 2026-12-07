@@ -45,7 +45,7 @@ var (
 	ErrBrandingIfMatchRequired   = errors.New("an If-Match header is required to change the branding settings")
 	ErrBrandingStale             = errors.New("the branding settings changed since they were read")
 	// ErrBrandingNotSetUp indicates the brand ConfigMap is missing; the dashboard operator is expected to create it.
-	ErrBrandingNotSetUp = errors.New("the brand settings are not set up yet; the dashboard operator creates them")
+	ErrBrandingNotSetUp = errors.New("the brand ConfigMap is missing; the dashboard operator is re-creating it, so try again in a few seconds")
 	// ErrBrandingWriteForbidden indicates the API rejected the update when authenticated as the caller's token.
 	ErrBrandingWriteForbidden = errors.New("your account is not allowed to change the brand settings")
 )
@@ -94,9 +94,9 @@ type BrandingSettingsStore interface {
 
 // ConfigMapBrandingSettingsStore implements BrandingSettingsStore against ConfigMaps.
 type ConfigMapBrandingSettingsStore struct {
-	// sa backs read paths with the service-account clientset.
+	// sa makes every read: the loader's polls, and the settings API's reads behind the admin gate.
 	sa kubernetes.Interface
-	// caller supplies the requester's clients for writes; reads never fall back to sa.
+	// caller supplies the requester's clients; every write uses them and never falls back to sa.
 	caller    CallerClientsFunc
 	namespace string
 	now       func() time.Time

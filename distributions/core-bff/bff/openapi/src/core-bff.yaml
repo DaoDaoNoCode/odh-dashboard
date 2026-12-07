@@ -949,8 +949,9 @@ paths:
       full read), validates it, and exposes it without restart. core-bff starts
       with --branding-ui=dashboard or --branding-ui=portal and selects fields for that UI mode.
       At present only the `default` brand exists; any other name yields 404. The route is
-      registered when --branding-ui is set; if not, responses are 404. Any authenticated user
-      may invoke it.
+      registered only when --branding-ui is set (dashboard or portal); without it, also when
+      only --enable-branding-admin-api is set, core-bff keeps no loader and the route answers
+      404. Any authenticated user may invoke it.
     parameters:
       - $ref: '#/components/parameters/BrandName'
     get:
@@ -1174,6 +1175,10 @@ paths:
           $ref: '#/components/responses/BFFNotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
   # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
@@ -2765,12 +2770,15 @@ components:
         means this core-bff serves the stored resourceVersion; Loading means it has not read
         this resourceVersion yet (it does within about 5 seconds); Invalid means it refused this
         resourceVersion (message says why) and keeps serving the last brand it accepted, or the
-        default look when it accepted none since it started.
+        default look when it accepted none since it started. Stored is reported only by a
+        core-bff without --branding-ui: it serves no UI, so it checks the stored brand with the
+        same rules and reports Stored when it is valid (or None or Invalid) without saying
+        whether a UI shows it.
       required: [state, message]
       properties:
         state:
           type: string
-          enum: [None, Live, Loading, Invalid]
+          enum: [None, Live, Loading, Invalid, Stored]
           example: Live
         message:
           type: string
@@ -2787,7 +2795,10 @@ components:
           example: default
         version:
           type: string
-          description: resourceVersion of the ConfigMap the served brand came from; empty for the default look.
+          description: >-
+            resourceVersion of the ConfigMap the served brand came from. When the ConfigMap is
+            empty this is the empty ConfigMap's resourceVersion, while the default look is
+            served; it is empty only when no ConfigMap has been read.
           example: '123456'
         status:
           $ref: '#/components/schemas/BrandingStatus'
@@ -2820,7 +2831,10 @@ components:
 
     BrandingSettings:
       type: object
-      description: The stored brand. Text values are plain text; nothing is interpreted as markup.
+      description: >-
+        The stored brand. Text values are plain text; nothing is interpreted as markup. The
+        length limits apply to saves; a ConfigMap edited by hand can hold longer values, which
+        are returned as stored, with status.state Invalid.
       required:
         - productName
         - portalName
@@ -2834,16 +2848,17 @@ components:
       properties:
         productName:
           type: string
-          maxLength: 64
+          description: At most 64 characters when saved through this API.
           example: Acme AI Cloud
         portalName:
           type: string
-          maxLength: 64
-          description: Name shown by the MaaS portal; empty means the portal uses productName.
+          description: >-
+            Name shown by the MaaS portal; empty means the portal uses productName. At most 64
+            characters when saved through this API.
           example: Acme Model Portal
         aboutText:
           type: string
-          maxLength: 1000
+          description: At most 1,000 characters when saved through this API.
           example: Acme AI Cloud is the AI platform for Acme.
         files:
           type: object

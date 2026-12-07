@@ -13,6 +13,9 @@ const (
 	BrandingStateLoading = "Loading"
 	// BrandingStateInvalid: this core-bff refused the stored resourceVersion; Message says why.
 	BrandingStateInvalid = "Invalid"
+	// BrandingStateStored: the stored brand is valid, but this core-bff serves no UI
+	// (--branding-ui is not set), so it cannot say whether a UI shows it.
+	BrandingStateStored = "Stored"
 )
 
 // BrandingFile is metadata for one on-disk branding asset; payload bytes are not included.

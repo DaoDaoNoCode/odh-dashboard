@@ -104,7 +104,7 @@ func newPageBrandingApp(t *testing.T, branded bool) *App {
 	app := &App{logger: quietLogger()}
 	app.brands = newBrandLoader(branding.DefaultBrand, branding.UIDashboard, store, nil, app.logger)
 	if branded {
-		app.brands.apply(sampleStored(t, "7"))
+		app.brands.applyNow(sampleStored(t, "7"))
 		require.NotNil(t, app.brands.current().brand)
 	}
 	return app
@@ -212,7 +212,7 @@ func TestPageBrandingAppliesBrand(t *testing.T) {
 // The Node handler POSTs the shell on each hit with no caching; updated branding therefore appears on the following request.
 func TestPageBrandingFollowsTheLoader(t *testing.T) {
 	app := newPageBrandingApp(t, true)
-	app.brands.apply(nameOnlyStored("Acme Next", "8"))
+	app.brands.applyNow(nameOnlyStored("Acme Next", "8"))
 	body := postPage(app, http.MethodPost, testPage).Body.String()
 	assert.Contains(t, body, "<title>Acme Next</title>")
 	assert.Contains(t, body, "rhoai-favicon.svg", "the new brand has no favicon")
@@ -297,11 +297,11 @@ func TestBrandLoaderKeepsTheLastGoodBrand(t *testing.T) {
 func TestBrandLoaderStatusAgainstTheStoredVersion(t *testing.T) {
 	store := &memoryBrandStore{}
 	l := newBrandLoader(branding.DefaultBrand, branding.UIDashboard, store, nil, quietLogger())
-	l.apply(nameOnlyStored("Acme", "7"))
+	l.applyNow(nameOnlyStored("Acme", "7"))
 	assert.Equal(t, models.BrandingStateLive, l.status("7", false).State)
 	assert.Equal(t, models.BrandingStateLoading, l.status("8", false).State, "a newer version not read yet")
 	assert.Equal(t, models.BrandingStateLoading, l.status("8", true).State, "still serving a brand while the stored one is empty")
-	l.apply(&repositories.StoredBranding{ResourceVersion: "9"})
+	l.applyNow(&repositories.StoredBranding{ResourceVersion: "9"})
 	assert.Equal(t, models.BrandingStateNone, l.status("10", true).State, "nothing served, nothing stored")
 }
 
@@ -311,7 +311,7 @@ func TestBrandLoaderConcurrentReadsDuringSwaps(t *testing.T) {
 	store := &memoryBrandStore{}
 	l := newBrandLoader(branding.DefaultBrand, branding.UIDashboard, store, []byte(testPage), quietLogger())
 	app := &App{logger: quietLogger(), brands: l}
-	l.apply(nameOnlyStored("Brand 0", "100"))
+	l.applyNow(nameOnlyStored("Brand 0", "100"))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -339,7 +339,7 @@ func TestBrandLoaderConcurrentReadsDuringSwaps(t *testing.T) {
 	for i := 1; i <= 200; i++ {
 		rv := strconv.Itoa(100 + i)
 		if i%2 == 0 {
-			l.apply(nameOnlyStored("Brand "+strconv.Itoa(i), rv))
+			l.applyNow(nameOnlyStored("Brand "+strconv.Itoa(i), rv))
 		} else {
 			store.set(nameOnlyStored("Brand "+strconv.Itoa(i), rv))
 			require.NoError(t, l.refresh(context.Background()))
@@ -406,7 +406,7 @@ func TestGetBrandAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, models.Brand{Brand: "default", Status: models.BrandingStatus{State: models.BrandingStateLoading}}, out)
 
-	app.brands.apply(sampleStored(t, "7"))
+	app.brands.applyNow(sampleStored(t, "7"))
 	_, out = get()
 	assert.Equal(t, "7", out.Version)
 	assert.Equal(t, models.BrandingStateLive, out.Status.State)
@@ -430,7 +430,7 @@ func TestBrandedShellKeepsPerRequestNonce(t *testing.T) {
 		a.config.StaticAssetsDir = staticDir
 		a.brands = newBrandLoader(branding.DefaultBrand, branding.UIDashboard, &memoryBrandStore{}, []byte(shell), a.logger)
 	})
-	app.brands.apply(sampleStored(t, "7"))
+	app.brands.applyNow(sampleStored(t, "7"))
 	require.NotNil(t, app.brands.current().index)
 	ts := httptest.NewServer(app.Routes())
 	defer ts.Close()
@@ -458,10 +458,10 @@ func TestBrandedShellKeepsPerRequestNonce(t *testing.T) {
 	}
 	assert.Len(t, seen, 2, "every response gets a fresh nonce")
 
-	app.brands.apply(nameOnlyStored("Acme Next", "8"))
+	app.brands.applyNow(nameOnlyStored("Acme Next", "8"))
 	body, _ := fetch("/")
 	assert.Contains(t, body, "<title>Acme Next</title>", "a new brand shows without a restart")
-	app.brands.apply(&repositories.StoredBranding{ResourceVersion: "9"})
+	app.brands.applyNow(&repositories.StoredBranding{ResourceVersion: "9"})
 	body, _ = fetch("/")
 	assert.Contains(t, body, "<title>Red Hat OpenShift AI</title>", "an emptied brand serves the built page")
 }

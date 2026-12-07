@@ -703,7 +703,7 @@ func TestBrandingAPI_WithoutTheOperatorsConfigMap(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
 	code, msg := errorMessage(t, rr)
 	assert.Equal(t, "CONFLICT", code)
-	assert.Equal(t, "the brand settings are not set up yet; the dashboard operator creates them", msg)
+	assert.Equal(t, "the brand ConfigMap is missing; the dashboard operator is re-creating it, so try again in a few seconds", msg)
 
 	req := httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
 	req.Header.Set("If-Match", "7")
