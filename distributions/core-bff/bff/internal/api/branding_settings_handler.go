@@ -212,7 +212,7 @@ func (app *App) SaveBrandingSettingsHandler(w http.ResponseWriter, r *http.Reque
 		app.brandingFailure(w, r, err)
 		return
 	}
-	app.logBrandingChange(r, username, brandingActionSave, &content)
+	app.logBrandingChange(r, username, saved.WriteIdentity, brandingActionSave, &content)
 	if l != nil {
 		l.applySaved(r.Context(), gen, saved)
 	}
@@ -243,7 +243,7 @@ func (app *App) ResetBrandingSettingsHandler(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if reset.ResourceVersion != ifMatch {
-		app.logBrandingChange(r, username, brandingActionReset, nil)
+		app.logBrandingChange(r, username, reset.WriteIdentity, brandingActionReset, nil)
 	}
 	if l != nil {
 		l.applySaved(r.Context(), gen, reset)
@@ -302,10 +302,12 @@ func (app *App) brandingUsername(r *http.Request) (string, error) {
 }
 
 // logBrandingChange records actor, action, and a content hash. Plaintext fields and file bytes
-// stay out of logs.
-func (app *App) logBrandingChange(r *http.Request, username, action string, content *repositories.BrandingContent) {
+// stay out of logs. writeIdentity is who the API server says made the write: a SelfSubjectReview
+// on the same client that sent the update (empty on xKS or when the review fails). user is the
+// caller as the admin gate resolved it.
+func (app *App) logBrandingChange(r *http.Request, username, writeIdentity, action string, content *repositories.BrandingContent) {
 	httpcontract.Log(app.logger, r).Info("branding settings changed",
-		"user", username, "action", action, "contentSHA256", content.ContentSHA256())
+		"user", username, "writeIdentity", writeIdentity, "action", action, "contentSHA256", content.ContentSHA256())
 }
 
 // brandingIfMatch parses If-Match into resourceVersion, also supporting quoted and weak ETags.

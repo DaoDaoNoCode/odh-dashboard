@@ -28,6 +28,7 @@ import (
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/repositories"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,6 +46,8 @@ const (
 	clipUseLogo = `<svg xmlns="http://www.w3.org/2000/svg"><defs><rect id="r" width="5" height="5"/></defs>` +
 		`<clipPath id="c"><use href="#r"/></clipPath><rect width="9" height="9" clip-path="url(#c)"/></svg>`
 	brandingUser = "admin-user"
+	// brandingWriteIdentity is who the fake API server says the write client is.
+	brandingWriteIdentity = "caller-from-token"
 )
 
 var testPNG = append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("png-body")...)
@@ -113,6 +116,7 @@ func newBrandingFixture(t *testing.T, opts ...brandingOption) *brandingFixture {
 	}
 	f.cs.PrependReactor("create", "configmaps", bump)
 	f.cs.PrependReactor("update", "configmaps", bump)
+	f.cs.PrependReactor("create", "selfsubjectreviews", selfReviewAnswer(brandingWriteIdentity))
 	f.app = newTestApp(func(a *App) {
 		a.logger = slog.New(slog.NewJSONHandler(f.logs, nil))
 		a.config.PlatformType = config.PlatformOpenShift
@@ -377,6 +381,7 @@ func TestBrandingAPI_SaveIsOneWriteAndLiveAtOnce(t *testing.T) {
 	require.Len(t, logs, 1, "one log line per change")
 	assert.Equal(t, "branding.save", logs[0]["action"])
 	assert.Equal(t, brandingUser, logs[0]["user"])
+	assert.Equal(t, brandingWriteIdentity, logs[0]["writeIdentity"])
 	assert.Len(t, logs[0]["contentSHA256"], 64)
 	assert.NotContains(t, f.logs.String(), "Acme", "text values are never logged")
 	assert.NotContains(t, f.logs.String(), "<svg", "file contents are never logged")
@@ -760,6 +765,7 @@ func TestBrandingAPI_DeleteResetsToEmpty(t *testing.T) {
 	require.Len(t, logs, 1)
 	assert.Equal(t, "branding.reset", logs[0]["action"])
 	assert.Equal(t, brandingUser, logs[0]["user"])
+	assert.Equal(t, brandingWriteIdentity, logs[0]["writeIdentity"])
 
 	req = httptest.NewRequest(http.MethodDelete, testSettingsURL, nil)
 	req.Header.Set("If-Match", body.ResourceVersion)
@@ -951,4 +957,49 @@ func TestBrandingAPI_SaveWithFilesUnderData(t *testing.T) {
 			assert.Equal(t, tc.want, cm.BinaryData)
 		})
 	}
+}
+
+func selfReviewAnswer(username string) k8stesting.ReactionFunc {
+	return func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &authnv1.SelfSubjectReview{Status: authnv1.SelfSubjectReviewStatus{
+			UserInfo: authnv1.UserInfo{Username: username, Groups: []string{"system:authenticated"}},
+		}}, nil
+	}
+}
+
+// writeIdentity in the change log names the client that made the update. Here the service
+// account and the caller are two clients over one cluster, each answering a self review with its
+// own name; the log carries the caller's, and only user names are logged.
+func TestBrandingAPI_ChangeLogNamesTheWriteClient(t *testing.T) {
+	f := newBrandingFixture(t)
+	f.cs.PrependReactor("create", "selfsubjectreviews", selfReviewAnswer("system:serviceaccount:dash-ns:odh-dashboard"))
+	caller := &fake.Clientset{}
+	caller.AddReactor("*", "*", k8stesting.ObjectReaction(f.cs.Tracker()))
+	caller.PrependReactor("create", "selfsubjectreviews", selfReviewAnswer("caller-user"))
+	repos := repositories.NewRepositories(repositories.RepositoriesConfig{
+		Platform: config.PlatformOpenShift, PlatformConfirmed: true, SAClientset: f.cs,
+		CallerClients: func(context.Context) (kubernetes.Interface, dynamic.Interface, error) {
+			return caller, nil, nil
+		},
+		Namespace: brandingNS,
+	})
+	repos.BrandingSettings = fullGetVersion{repos.BrandingSettings}
+	f.app.repositories = repos
+	f.app.brands.store = repos.BrandingSettings
+
+	rr := f.do(t, saveRequest(t, "1", [][2]string{{"productName", "Acme"}}))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	logs := f.changeLogs(t)
+	require.Len(t, logs, 1)
+	assert.Equal(t, "caller-user", logs[0]["writeIdentity"])
+	assert.NotContains(t, f.logs.String(), "system:authenticated", "groups are never logged")
+
+	var updates int
+	for _, a := range caller.Actions() {
+		if a.GetVerb() == "update" && a.GetResource().Resource == "configmaps" {
+			updates++
+		}
+	}
+	assert.Equal(t, 1, updates, "the caller's client made the write")
+	assert.Empty(t, f.writes(), "the service account wrote nothing")
 }

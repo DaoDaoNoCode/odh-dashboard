@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
+	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,6 +70,10 @@ type StoredBranding struct {
 	ChangedAt         string
 	ManagedExternally bool
 	ResourceVersion   string
+	// WriteIdentity is the user name the API server reports, through a SelfSubjectReview, for the
+	// same client that made this write. Empty for reads, for a skipped write, where the review is
+	// not used (xKS) and when the review fails; the write itself has succeeded either way.
+	WriteIdentity string
 }
 
 // Empty is true when the ConfigMap contains no branding payload.
@@ -103,12 +108,16 @@ type ConfigMapBrandingSettingsStore struct {
 	// versionOf looks up a ConfigMap's resourceVersion, or "" if missing. Swappable in tests because
 	// fake clientsets lack a REST client.
 	versionOf func(ctx context.Context, cs kubernetes.Interface, namespace, name string) (string, error)
+	// reviewWriter makes write report WriteIdentity with a SelfSubjectReview on the write client.
+	reviewWriter bool
 }
 
 var _ BrandingSettingsStore = (*ConfigMapBrandingSettingsStore)(nil)
 
-func newBrandingSettingsStore(sa kubernetes.Interface, caller CallerClientsFunc, namespace string) *ConfigMapBrandingSettingsStore {
-	return &ConfigMapBrandingSettingsStore{sa: sa, caller: caller, namespace: namespace, now: time.Now, versionOf: configMapMetadataVersion}
+// reviewWriter turns on the SelfSubjectReview that reports a write's identity (OpenShift).
+func newBrandingSettingsStore(sa kubernetes.Interface, caller CallerClientsFunc, namespace string, reviewWriter bool) *ConfigMapBrandingSettingsStore {
+	return &ConfigMapBrandingSettingsStore{sa: sa, caller: caller, namespace: namespace, now: time.Now,
+		versionOf: configMapMetadataVersion, reviewWriter: reviewWriter}
 }
 
 // Namespace is where brand ConfigMaps are stored.
@@ -202,7 +211,21 @@ func (s *ConfigMapBrandingSettingsStore) write(ctx context.Context, brand, ifMat
 	case err != nil:
 		return nil, err
 	}
-	return storedBranding(saved), nil
+	out := storedBranding(saved)
+	if s.reviewWriter {
+		out.WriteIdentity = selfReviewUsername(ctx, cs)
+	}
+	return out, nil
+}
+
+// selfReviewUsername asks the API server who cs is. Only the user name is kept; never a token or
+// groups. A failed review gives "".
+func selfReviewUsername(ctx context.Context, cs kubernetes.Interface) string {
+	review, err := cs.AuthenticationV1().SelfSubjectReviews().Create(ctx, &authnv1.SelfSubjectReview{}, metav1.CreateOptions{})
+	if err != nil || review == nil {
+		return ""
+	}
+	return review.Status.UserInfo.Username
 }
 
 func (s *ConfigMapBrandingSettingsStore) callerTyped(ctx context.Context) (kubernetes.Interface, error) {

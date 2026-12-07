@@ -13,6 +13,7 @@ import (
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -67,7 +68,7 @@ func saView(t *testing.T, cluster *fake.Clientset) *fake.Clientset {
 // newTestBrandingStore wires reads through the SA client and writes through the caller client.
 func newTestBrandingStore(t *testing.T, cluster *fake.Clientset) *ConfigMapBrandingSettingsStore {
 	t.Helper()
-	s := newBrandingSettingsStore(saView(t, cluster), callerOf(cluster), brandingTestNS)
+	s := newBrandingSettingsStore(saView(t, cluster), callerOf(cluster), brandingTestNS, true)
 	s.now = func() time.Time { return time.Date(2026, 12, 4, 11, 30, 0, 0, time.FixedZone("CET", 3600)) }
 	// Simple fakes lack a REST transport, so version lookup uses Get instead of metadata-only fetch.
 	// The lighter metadata path is validated with envtest in the api package.
@@ -315,6 +316,73 @@ func TestBrandingStore_ResetEmptiesButKeepsTheConfigMap(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, reset.ResourceVersion, again.ResourceVersion)
 	assert.Len(t, configMapWrites(cs), 1, "an empty brand is not written again")
+}
+
+// answerSelfReview makes cs answer a SelfSubjectReview with username.
+func answerSelfReview(cs *fake.Clientset, username string) {
+	cs.PrependReactor("create", "selfsubjectreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, &authnv1.SelfSubjectReview{Status: authnv1.SelfSubjectReviewStatus{
+			UserInfo: authnv1.UserInfo{Username: username, Groups: []string{"system:authenticated"}},
+		}}, nil
+	})
+}
+
+func selfReviews(cs *fake.Clientset) int {
+	n := 0
+	for _, a := range cs.Actions() {
+		if a.GetVerb() == "create" && a.GetResource().Resource == "selfsubjectreviews" {
+			n++
+		}
+	}
+	return n
+}
+
+// The write identity comes from a SelfSubjectReview on the client that made the update, never
+// from the service account (saView fails the test on anything but a ConfigMap get).
+func TestBrandingStore_WriteIdentityIsTheWriteClients(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	answerSelfReview(cs, "caller-user")
+	store := newTestBrandingStore(t, cs)
+
+	saved, err := store.Save(context.Background(), branding.DefaultBrand, BrandingContent{ProductName: "Acme"}, "admin", "7")
+	require.NoError(t, err)
+	assert.Equal(t, "caller-user", saved.WriteIdentity)
+	actions := cs.Actions()
+	require.GreaterOrEqual(t, len(actions), 2)
+	assert.Equal(t, "update", actions[len(actions)-2].GetVerb(), "the review follows the update on the same client")
+	assert.Equal(t, "selfsubjectreviews", actions[len(actions)-1].GetResource().Resource)
+
+	reset, err := store.Reset(context.Background(), branding.DefaultBrand, "admin", saved.ResourceVersion)
+	require.NoError(t, err)
+	assert.Equal(t, "caller-user", reset.WriteIdentity)
+	assert.Equal(t, 2, selfReviews(cs))
+
+	// A reset that writes nothing reviews nothing.
+	again, err := store.Reset(context.Background(), branding.DefaultBrand, "admin", reset.ResourceVersion)
+	require.NoError(t, err)
+	assert.Empty(t, again.WriteIdentity)
+	assert.Equal(t, 2, selfReviews(cs))
+}
+
+// Off OpenShift no review is made, and a failed review leaves the field empty without failing the write.
+func TestBrandingStore_WriteIdentityEmptyWithoutReview(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	answerSelfReview(cs, "caller-user")
+	store := newTestBrandingStore(t, cs)
+	store.reviewWriter = false
+	saved, err := store.Save(context.Background(), branding.DefaultBrand, BrandingContent{ProductName: "Acme"}, "admin", "7")
+	require.NoError(t, err)
+	assert.Empty(t, saved.WriteIdentity)
+	assert.Zero(t, selfReviews(cs))
+
+	failing := newVersionedClientset(brandConfigMap("7", nil, nil))
+	failing.PrependReactor("create", "selfsubjectreviews", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("review not available")
+	})
+	saved, err = newTestBrandingStore(t, failing).Save(context.Background(), branding.DefaultBrand, BrandingContent{ProductName: "Acme"}, "admin", "7")
+	require.NoError(t, err)
+	assert.Empty(t, saved.WriteIdentity)
+	assert.Equal(t, "Acme", storedBrand(t, failing).Data[branding.KeyProductName])
 }
 
 func TestBrandingStore_ResetOfTheOperatorsEmptyConfigMapWritesNothing(t *testing.T) {

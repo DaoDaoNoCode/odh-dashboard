@@ -100,6 +100,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
-		BrandingSettings:           newBrandingSettingsStore(cfg.SAClientset, cfg.CallerClients, cmp.Or(cfg.BrandingNamespace, cfg.Namespace)),
+		BrandingSettings:           newBrandingSettingsStore(cfg.SAClientset, cfg.CallerClients, cmp.Or(cfg.BrandingNamespace, cfg.Namespace), cfg.Platform == config.PlatformOpenShift),
 	}
 }
