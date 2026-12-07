@@ -10,8 +10,8 @@ import (
 // The UI pulls branding from a script tag typed as application/json; PageElementID is the DOM id on that tag.
 const PageElementID = "branding-json"
 
-// PageBranding matches what front ends parse out of the document. Asset URLs are prefixed with the public base so
-// installs and deep paths such as /maas-portal/ keep working for static resources.
+// PageBranding matches what front ends parse out of the document. Asset URLs start with the path under which the
+// UI's users reach this core-bff (see PublicPathFor).
 type PageBranding struct {
 	// AppName is the human-readable product name in chrome and headers.
 	AppName string `json:"appName"`
@@ -25,23 +25,20 @@ type PageBranding struct {
 var (
 	titlePattern   = regexp.MustCompile(`(?is)<title>.*?</title>`)
 	faviconPattern = regexp.MustCompile(`(?i)<link\b[^>]*\brel=["']?(?:shortcut )?icon["']?[^>]*>`)
-	hrefPattern    = regexp.MustCompile(`(?i)\bhref=("[^"]*"|'[^']*'|[^\s>]+)`)
 )
 
-// PublicPath derives the UI mount prefix from the favicon link href (e.g. "/" or "/maas-portal/"), aligned with
-// how shipped HTML wires up static assets.
-func PublicPath(page []byte) string {
-	link := faviconPattern.Find(page)
-	if link == nil {
-		return "/"
-	}
-	m := hrefPattern.FindSubmatch(link)
-	if m == nil {
-		return "/"
-	}
-	href := strings.Trim(string(m[1]), `"'`)
-	if i := strings.LastIndex(href, "/"); i >= 0 && strings.HasPrefix(href, "/") {
-		return href[:i+1]
+// PortalPublicPath is where the MaaS portal is mounted: its build's publicPath, and the prefix its
+// HTTPRoute strips before requests reach the portal's core-bff.
+const PortalPublicPath = "/maas-portal/"
+
+// PublicPathFor is the path prefix under which a UI's users reach this core-bff, so brand file URLs
+// are PublicPathFor(ui) + "branding/<brand>/<file>". The dashboard is served at the root; the
+// portal under PortalPublicPath. It depends on the UI only, never on a page: the dashboard pod's
+// core-bff holds its own index.html (favicon under /images/), while users get the Node backend's
+// page, so a path read from a page can differ from the one users can reach.
+func PublicPathFor(ui UI) string {
+	if ui == UIPortal {
+		return PortalPublicPath
 	}
 	return "/"
 }
@@ -74,12 +71,12 @@ func escapeJSONForScript(s string) string {
 
 // RenderIndex merges branding into index HTML: swap or add <title> and favicon <link>, then splice the
 // branding-json script right after <title> so the head exposes it before bundles run.
-// A nil b returns the page unchanged.
-func RenderIndex(page []byte, b *Brand) ([]byte, error) {
+// A nil b returns the page unchanged. ui picks the URL prefix of the brand files (PublicPathFor).
+func RenderIndex(page []byte, b *Brand, ui UI) ([]byte, error) {
 	if b == nil {
 		return page, nil
 	}
-	publicPath := PublicPath(page)
+	publicPath := PublicPathFor(ui)
 	data, err := json.Marshal(b.PageData(publicPath))
 	if err != nil {
 		return nil, err

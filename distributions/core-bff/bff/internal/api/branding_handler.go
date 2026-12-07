@@ -49,8 +49,9 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var brand *branding.Brand
+	ui := branding.UINone
 	if l := app.brandLoaderFor(app.brandForRequest(r)); l != nil {
-		brand = l.current().brand
+		brand, ui = l.current().brand, l.ui
 	}
 	if brand == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -61,7 +62,7 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "page too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	out, err := branding.RenderIndex(page, brand)
+	out, err := branding.RenderIndex(page, brand, ui)
 	if err != nil {
 		app.logger.Error("page branding failed", slog.Any("error", err))
 		http.Error(w, "page branding failed", http.StatusInternalServerError)
@@ -132,11 +133,8 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 	v := l.current()
 	out := models.Brand{Brand: name, Version: v.version, Status: viewStatus(v)}
 	if v.brand != nil {
-		publicPath := "/"
-		if l.page != nil {
-			publicPath = branding.PublicPath(l.page)
-		}
-		p := v.brand.PageData(publicPath)
+		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
+		p := v.brand.PageData(branding.PublicPathFor(l.ui))
 		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
 	}
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)

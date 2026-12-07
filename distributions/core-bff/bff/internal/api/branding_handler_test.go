@@ -420,6 +420,70 @@ func TestGetBrandAPI(t *testing.T) {
 	}, *out.Page)
 }
 
+// The brand URLs in the read API are the ones stamped into the page users get, and they reach the
+// file, for both UIs. Each core-bff holds a shell whose own asset prefix differs from where users
+// reach brand files: the dashboard pod's core-bff index.html puts its favicon under /images/ (users
+// get the Node backend's page instead), and the portal's sits under /maas-portal/ (the HTTPRoute
+// strips that prefix before the request reaches core-bff).
+func TestBrandURLsInReadAPIMatchThePageAndResolve(t *testing.T) {
+	brandingJSON := regexp.MustCompile(`<script id="branding-json" type="application/json">(.*?)</script>`)
+	for _, tc := range []struct {
+		ui         branding.UI
+		shell      string
+		stripRoute string // what the route in front of the pod removes from the path
+		nodePage   string // page the Node backend hands over; empty when Node does not serve this UI
+	}{
+		{branding.UIDashboard,
+			`<html><head><title>Open Data Hub</title><link href="/images/favicon.ico" rel="icon" type="image/x-icon"></head><body></body></html>`,
+			"", `<html><head><title>Red Hat OpenShift AI</title><link href="/rhoai-favicon.svg" rel="icon"></head><body></body></html>`},
+		{branding.UIPortal,
+			`<html><head><title>MaaS Portal</title><link href="/maas-portal/red-hat-ai-favicon.svg" rel="icon"></head><body></body></html>`,
+			"/maas-portal", ""},
+	} {
+		t.Run(string(tc.ui), func(t *testing.T) {
+			staticDir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(staticDir, constants.IndexHTMLFileName), []byte(tc.shell), 0600))
+			app := newTestApp(func(a *App) {
+				a.config.StaticAssetsDir = staticDir
+				a.brands = newBrandLoader(branding.DefaultBrand, tc.ui, &memoryBrandStore{}, []byte(tc.shell), a.logger)
+			})
+			app.brands.applyNow(sampleStored(t, "7"))
+
+			rr := httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, APIPathPrefix+APIVersion+"/branding/default", nil))
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var api models.Brand
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &api))
+			require.NotNil(t, api.Page)
+
+			pages := map[string]string{}
+			rr = httptest.NewRecorder()
+			app.Routes().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+			pages["core-bff shell"] = rr.Body.String()
+			if tc.nodePage != "" {
+				pages["Node page"] = postPage(app, http.MethodPost, tc.nodePage).Body.String()
+			}
+			for name, page := range pages {
+				m := brandingJSON.FindStringSubmatch(page)
+				require.Len(t, m, 2, name)
+				var stamped models.BrandPage
+				require.NoError(t, json.Unmarshal([]byte(m[1]), &stamped), name)
+				assert.Equal(t, stamped.LogoLight, api.Page.LogoLight, name)
+				assert.Equal(t, stamped.LogoDark, api.Page.LogoDark, name)
+				assert.Equal(t, stamped.Favicon, api.Page.Favicon, name)
+				assert.Contains(t, page, `href="`+api.Page.Favicon+`"`, name)
+			}
+
+			for _, u := range []string{api.Page.LogoLight, api.Page.LogoDark, api.Page.Favicon} {
+				require.True(t, strings.HasPrefix(u, branding.PublicPathFor(tc.ui)+"branding/default/"), u)
+				res := getAsset(app, http.MethodGet, strings.TrimPrefix(u, tc.stripRoute))
+				assert.Equal(t, http.StatusOK, res.Code, u)
+				assert.NotContains(t, res.Header().Get("Content-Type"), "text/html", u)
+			}
+		})
+	}
+}
+
 func TestBrandedShellKeepsPerRequestNonce(t *testing.T) {
 	t.Setenv(constants.CSPModeEnvVar, "enforce")
 	staticDir := t.TempDir()

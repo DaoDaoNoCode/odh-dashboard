@@ -173,7 +173,7 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 	brand := parsed.For(l.ui, l.key)
 	var index []byte
 	if brand != nil && l.page != nil {
-		if index, err = branding.RenderIndex(l.page, brand); err != nil {
+		if index, err = branding.RenderIndex(l.page, brand, l.ui); err != nil {
 			l.logger.Error("brand page rendering failed", slog.String("brand", l.key), slog.Any("error", err))
 			l.refuse(cur, rv, "the page could not be rendered with this brand")
 			return
