@@ -151,8 +151,8 @@ const AdminRevokeAllApiKeysModal: React.FC<AdminRevokeAllApiKeysModalProps> = ({
         <Stack hasGutter>
           <StackItem>
             Type a username to view a user’s API keys. The user’s API keys will be revoked, and any
-            applications or services currently using them will lose access. The keys will remain
-            visible from within OpenShift AI, but can no longer be used for authentication.
+            applications or services currently using them will lose access. The keys will still be
+            listed, but can no longer be used for authentication.
           </StackItem>
 
           <StackItem>

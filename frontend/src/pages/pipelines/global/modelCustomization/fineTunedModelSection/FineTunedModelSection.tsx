@@ -21,7 +21,6 @@ import {
 import { ModelCustomizationRouterState } from '#~/routes/pipelines/modelCustomization';
 import FineTunedModelConnectionSection from '#~/pages/pipelines/global/modelCustomization/fineTunedModelSection/FineTunedModelConnectionSection';
 import { ConnectionTypeConfigMapObj } from '#~/concepts/connectionTypes/types';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
 import FormSection from '#~/components/pf-overrides/FormSection';
 
 const FIELD_ID_PREFIX = 'model-customization-fineTunedModel';
@@ -76,11 +75,7 @@ const FineTunedModelSection: React.FC<FineTunedModelSectionProps> = ({
           data.addToRegistryEnabled && (
             <Stack hasGutter>
               <StackItem>
-                <Alert
-                  title={`${ODH_PRODUCT_NAME}'s model registry is a technology preview.`}
-                  isInline
-                  variant="info"
-                />
+                <Alert title="Model registry is a technology preview." isInline variant="info" />
               </StackItem>
               <StackItem>
                 <FormGroup label="Model name" fieldId={`${FIELD_ID_PREFIX}-name`}>
