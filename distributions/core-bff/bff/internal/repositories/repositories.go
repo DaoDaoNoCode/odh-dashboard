@@ -2,6 +2,8 @@
 package repositories
 
 import (
+	"cmp"
+
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
@@ -26,6 +28,8 @@ type Repositories struct {
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
 	GatewayDiscovery           *GatewayDiscoveryRepository
+	// BrandingSettings stores the admin-set brand (RHAISTRAT-3163 POC).
+	BrandingSettings BrandingSettingsStore
 }
 
 // RepositoriesConfig holds the dependencies needed to construct all repositories.
@@ -49,8 +53,10 @@ type RepositoriesConfig struct {
 	// CallerClients resolves clients authenticated as the request's caller.
 	// Required under CredentialPolicyCaller; without it every caller-scoped
 	// operation fails rather than falling back to the service account.
-	CallerClients     CallerClientsFunc
-	Namespace         string
+	CallerClients CallerClientsFunc
+	Namespace     string
+	// BrandingNamespace holds the brand ConfigMaps (RHAISTRAT-3163 POC). Empty means Namespace.
+	BrandingNamespace string
 	OperatorNamespace string
 	Prometheus        PrometheusConfig
 }
@@ -94,5 +100,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
+		BrandingSettings:           newBrandingSettingsStore(cfg.SAClientset, cfg.CallerClients, cmp.Or(cfg.BrandingNamespace, cfg.Namespace), cfg.Platform == config.PlatformOpenShift),
 	}
 }

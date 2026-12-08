@@ -106,6 +106,13 @@ func (c EnvConfig) validateCore(add func(string, ...any)) {
 			PlatformOpenShift, PlatformXKS)
 	}
 
+	switch c.BrandingUI {
+	case "dashboard", "portal", "":
+	default:
+		add("BRANDING_UI/--branding-ui is not a supported value (value omitted); it must be %q, %q, or empty for no branding",
+			"dashboard", "portal")
+	}
+
 	switch c.AdmissionMode {
 	case AdmissionModeAuthResource, AdmissionModeAuthenticated, "":
 	default:
@@ -139,6 +146,7 @@ func (c EnvConfig) validateKubernetesNames(add func(string, ...any)) {
 		{"NAMESPACE/--namespace", c.Namespace, "namespace name", validation.IsDNS1123Label, true},
 		{"OPERATOR_NAMESPACE/--operator-namespace", c.OperatorNamespace, "namespace name", validation.IsDNS1123Label, false},
 		{"WORKBENCH_NAMESPACE/--workbench-namespace", c.WorkbenchNamespace, "namespace name", validation.IsDNS1123Label, false},
+		{"BRANDING_NAMESPACE/--branding-namespace", c.BrandingNamespace, "namespace name", validation.IsDNS1123Label, false},
 		{"DASHBOARD_CONFIG_NAME/--dashboard-config-name", c.DashboardConfigName, "object name", validation.IsDNS1123Subdomain, true},
 		{"ENABLED_APPS_CM/--enabled-apps-cm", c.EnabledAppsCM, "ConfigMap name", validation.IsDNS1123Subdomain, false},
 		{"PROMETHEUS_NAMESPACE/--prometheus-namespace", c.PrometheusNamespace, "namespace name", validation.IsDNS1123Label, false},
