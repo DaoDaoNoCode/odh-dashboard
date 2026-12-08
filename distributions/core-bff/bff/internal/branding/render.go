@@ -20,12 +20,36 @@ type PageBranding struct {
 	LogoLight string `json:"logoLight,omitempty"`
 	LogoDark  string `json:"logoDark,omitempty"`
 	Favicon   string `json:"favicon,omitempty"`
+	// ETag names the read API answer the page was rendered from (see Live). Only RenderIndex sets
+	// it; the read API's own page object never carries it.
+	ETag string `json:"etag,omitempty"`
+}
+
+// Live names the read API answer a page is rendered from by the ETag that answer carries. A page
+// starts its live checks from it, so its first check sends If-None-Match.
+type Live struct {
+	ETag string
 }
 
 var (
 	titlePattern   = regexp.MustCompile(`(?is)<title>.*?</title>`)
 	faviconPattern = regexp.MustCompile(`(?i)<link\b[^>]*\brel=["']?(?:shortcut )?icon["']?[^>]*>`)
+	hrefPattern    = regexp.MustCompile(`(?i)\bhref=("[^"]*"|'[^']*'|[^\s>]+)`)
 )
+
+// DefaultIconAttr names the attribute on the brand's favicon link that keeps the href of the link
+// it replaced, so an open page can put the build's own favicon back when the brand loses its
+// favicon without a reload.
+const DefaultIconAttr = "data-default-href"
+
+// iconHref is the href of a favicon link tag, unescaped; "" when it has none.
+func iconHref(tag string) string {
+	m := hrefPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(strings.Trim(m[1], `"'`))
+}
 
 // PortalPublicPath is where the MaaS portal is mounted: its build's publicPath, and the prefix its
 // HTTPRoute strips before requests reach the portal's core-bff.
@@ -72,12 +96,15 @@ func escapeJSONForScript(s string) string {
 // RenderIndex merges branding into index HTML: swap or add <title> and favicon <link>, then splice the
 // branding-json script right after <title> so the head exposes it before bundles run.
 // A nil b returns the page unchanged. ui picks the URL prefix of the brand files (PublicPathFor).
-func RenderIndex(page []byte, b *Brand, ui UI) ([]byte, error) {
+// live is stamped into the branding JSON; a zero Live stamps nothing.
+func RenderIndex(page []byte, b *Brand, ui UI, live Live) ([]byte, error) {
 	if b == nil {
 		return page, nil
 	}
 	publicPath := PublicPathFor(ui)
-	data, err := json.Marshal(b.PageData(publicPath))
+	stamped := b.PageData(publicPath)
+	stamped.ETag = live.ETag
+	data, err := json.Marshal(stamped)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +119,11 @@ func RenderIndex(page []byte, b *Brand, ui UI) ([]byte, error) {
 
 	if b.Favicon != nil {
 		iconTag := `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Key, b.Favicon)) + `">`
-		if faviconPattern.MatchString(out) {
+		if old := faviconPattern.FindString(out); old != "" {
+			if href := iconHref(old); href != "" {
+				iconTag = `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Key, b.Favicon)) +
+					`" ` + DefaultIconAttr + `="` + html.EscapeString(href) + `">`
+			}
 			out = faviconPattern.ReplaceAllLiteralString(out, iconTag)
 		} else {
 			out = strings.Replace(out, titleTag, titleTag+iconTag, 1)

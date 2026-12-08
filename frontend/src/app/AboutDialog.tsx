@@ -4,6 +4,7 @@ import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import type { DataScienceClusterComponentStatus } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponentMap } from '@odh-dashboard/plugin-core/areas';
 import { getDisplayProductName } from '@odh-dashboard/ui-core/utilities/branding';
+import { useLiveBranding } from '@odh-dashboard/ui-core/utilities/liveBranding';
 import { getDashboardLogoSrc } from '#~/utilities/brandLogo';
 import { useUser, useClusterInfo } from '#~/redux/selectors';
 import { useAppContext } from '#~/app/AppContext';
@@ -36,7 +37,8 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
   const { isAdmin } = useUser();
   const { isRHOAI } = useAppContext();
   const { theme } = useThemeContext();
-  const productName = getDisplayProductName();
+  const brand = useLiveBranding();
+  const productName = getDisplayProductName(brand);
   const { serverURL } = useClusterInfo();
   const [dscStatus, loadedDsc, errorDsc] = useFetchDscStatus();
   const [subStatus, loadedSubStatus, errorSubStatus] = useWatchOperatorSubscriptionStatus();
@@ -45,6 +47,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
   const { aboutText, attribution, version } = getAboutDialogText({
     isRHOAI,
     release: dscStatus?.release,
+    brand,
   });
 
   // Group components by display name while merging releases
@@ -94,7 +97,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
       className="odh-about-dialog"
       isOpen
       onClose={onClose}
-      brandImageSrc={getDashboardLogoSrc(theme)}
+      brandImageSrc={getDashboardLogoSrc(theme, brand)}
       brandImageAlt={`${productName} logo`}
       productName={productName}
       aria-label={productName}

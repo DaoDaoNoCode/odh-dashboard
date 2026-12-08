@@ -8,8 +8,7 @@ product name, About copy, light and dark logos along with the tab icon, and, whe
 name, logos and tab icon for the MaaS portal only. When nothing is configured, each UI keeps its
 default look.
 
-A change goes live without restarting anything: core-bff in each UI reads the brand while it runs,
-and a page shows the new brand when it is loaded or reloaded.
+A change goes live without restarting anything: core-bff in each UI reads the brand while it runs.
 
 ## Where the brand lives
 
@@ -103,8 +102,8 @@ admin gate). On that page:
   of date sees a conflict rather than a quiet overwrite;
 - reverting to defaults requires confirming the action; it writes an empty ConfigMap (it never
   deletes it), and the page says this dashboard is back to the default brand, other dashboard pods
-  and the MaaS portal, where installed, switch within about 5 seconds, and every page shows it after
-  a reload, including pages already open; the message offers **Reload page**;
+  and the MaaS portal, where installed, switch within about 5 seconds, and pages already open
+  update by themselves within about 30 seconds;
 - "Last saved on this page by" names the admin of the last save from this page; changes made with
   `oc` do not update it;
 - the status is what the core-bff that answered knows about itself: **This dashboard serves the
@@ -112,9 +111,7 @@ admin gate). On that page:
   5 seconds), **This dashboard has not loaded the stored brand yet.** while it catches up, or **The
   stored brand is not valid.** with the reason. With nothing stored, no status is shown. The page
   reads the status when it opens and after a save; while it says "not loaded yet", or the page
-  could not reach core-bff, **Check again** reads it once more. After a save, the status says that
-  every page shows the new brand after a reload, including pages already open, and offers **Reload
-  page**; nothing reloads by itself;
+  could not reach core-bff, **Check again** reads it once more;
 - when the stored data holds only keys core-bff does not know, the fields are empty, the status
   shows the reason, and **Reset to default branding** stays available to clear it.
 
@@ -135,24 +132,29 @@ and the brand read route answers 404.
 1. It validates what it read. An invalid brand or a failed read keeps the last good brand; the
    reason is logged and shown on the Branding page.
 1. A valid brand replaces the served brand and the index.html rendered from it in one step: title,
-   favicon, and a JSON payload with names, logos and About text. Files are served at
-   `/branding/<brand>/<file>?v=<content hash>`, cached as immutable only when the hash matches
-   (otherwise `no-store`), with `nosniff` and a sandboxed Content-Security-Policy.
+   favicon, and a JSON payload with names, logos, About text and the ETag of the read API
+   answer. Files are served at `/branding/<brand>/<file>?v=<content hash>`, cached as immutable
+   only when the hash matches, with `nosniff` and a sandboxed Content-Security-Policy.
 1. The pod that handled a save serves the new brand at once; other pods within about 5 seconds.
-1. A page shows the brand rendered into it: masthead logo, tab title and icon, About name and text.
-   Pages that are already open, in the dashboard and the MaaS portal, keep that brand until a
-   reload; nothing polls for a new one.
-1. A pod asked for a brand file version (`?v=`) it does not serve reads the brand once before it
-   answers: one read at a time, at most 1 second, the next no sooner than 1 second later. So a page
-   rendered by a pod that has the new brand gets the new files from a pod that has not polled yet.
-   When that read fails or is skipped, the pod sends the file it serves under that name with
-   `no-store`, or answers 404, also `no-store`, when it has no file under that name (for example
-   after the logo changed from PNG to SVG). So the old bytes are never cached under the new URL.
+1. Open pages update without a reload: masthead logo, tab title and icon, About name and text. A
+   visible tab asks `GET /core-bff/api/v1/branding/default` (the portal:
+   `/maas-portal/core-bff/api/v1/branding/default`) 6 seconds after load, then about every 30
+   seconds and on focus; hidden tabs do not ask. An unchanged brand is a 304.
+1. A new brand is applied only after its files have loaded and their bytes match `?v=` (the start of
+   their SHA-256; outside https or localhost the file's ETag is used instead).
+1. A pod asked for a version it does not serve reads the brand once before it answers: one read at a
+   time, at most 1 second, the next no sooner than 1 second later. When that read fails or is
+   skipped, the pod answers with the brand it serves, which can be the old one. A brand file it
+   serves under that name comes with `no-store`; when it has no file under that name (for example
+   after the logo changed from PNG to SVG) it answers 404, also `no-store`. So the old bytes are
+   never cached under the new URL.
+1. The tab title changes only while it shows the previous brand name. Other text that names the
+   product changes after a reload.
+1. A visible tab costs two requests a minute plus focus checks; each request resolves the caller
+   with a SelfSubjectReview, like other core-bff routes.
 
-Signed-in users can read the brand a core-bff serves at `GET /core-bff/api/v1/branding/default`:
-names, About text, file URLs with `?v=`, and the state of its last load. Any brand other than
-`default` answers 404. No page in this proof of concept calls it: the pages use the brand rendered
-into index.html, so the logo does not change after the page has loaded.
+Signed-in users can read the served brand at `GET /core-bff/api/v1/branding/default`. Any brand other
+than `default` answers 404.
 
 The MaaS portal's service account has a Role with `get` on `dashboard-brand-default` by name and
 nothing else; no core-bff lists or watches ConfigMaps.
@@ -162,13 +164,14 @@ nothing else; no core-bff lists or watches ConfigMaps.
 1. As a dashboard admin, open Settings → Branding. Enter product name and About text, then choose
    files for light logo, dark logo, and tab icon.
 1. Check each thumbnail on its light or dark backing and provoke the wide-logo warning.
-1. Save. The page reports the brand as live and offers **Reload page**. After a reload the
-   masthead, tab, and About dialog show the new brand; an open MaaS portal tab shows it after a
-   reload too. No pod restart.
+1. Save. The page reports the brand as live within a few seconds and the masthead, tab, and About
+   dialog show the new brand at once; an open MaaS portal tab changes within about 30 seconds. No
+   pod restart and no reload.
 1. Attempt to save a logo embedding a script: core-bff returns an error and writes no change.
 1. Write an invalid brand with `oc`: the page shows the reason it is not valid and the UIs keep
    the previous brand.
-1. Set a brand from the command line: the Branding page and the UIs show it after a reload.
+1. Set a brand from the command line: the Branding page and open UIs show it within about 30
+   seconds, with no reload.
 1. Run reset to return to default branding.
 
 ## With no brand set
@@ -224,7 +227,12 @@ without a brand.
   were already running keep the last good brand, so replicas can differ until the brand is fixed.
 - The ConfigMap has no owner reference, so it stays behind when the dashboard is uninstalled.
 - Brands stored in the ConfigMaps of earlier builds of this proof of concept are not moved over.
-- Open tabs, in the dashboard and the MaaS portal, keep the brand they loaded with until a reload.
-- With more than one replica, a reload in the first seconds after a save or reset can land on a
-  pod that has not loaded it yet and show the old brand; a reload about 5 seconds after the save
-  shows the new one on every pod.
+- With more than one replica, a page loaded in the first seconds after a save or reset can come
+  from a pod that has not loaded it yet and show the old brand; a reload about 5 seconds after
+  the save shows the new one on every pod, and an open tab takes it at its next check.
+- When a check reaches a pod that has not loaded a new brand yet and that pod's catch-up read fails
+  or is skipped, an open tab shows the old brand again until its next check, at most about 30
+  seconds later.
+- A page loaded without a brand carries no stamp, so its first check sends no `If-None-Match`. Right
+  after a reset to the default brand, such a page can take the old brand from a pod that has not
+  loaded the reset yet and show it until its next check, about 30 seconds later.

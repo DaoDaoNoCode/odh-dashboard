@@ -66,8 +66,6 @@ type BrandingSettingsFormProps = {
   onCheckAgain: () => void;
   /** A reset succeeded and no brand is stored yet; the page says when the default returns. */
   showResetNotice: boolean;
-  /** A save succeeded on this page; the status offers to reload the page with the new brand. */
-  showReloadPage: boolean;
   onSaved: (settings: BrandingSettings) => void;
   onReload: () => void;
   onReset: () => void;
@@ -78,17 +76,11 @@ const fileHelperText = (slot: BrandingSlot): string =>
     BRANDING_FILE_MAX_BYTES / 1024
   } KiB.`;
 
-// Open pages, this one included, keep the brand they were loaded with until a reload.
-const reloadPage = (): void => {
-  window.location.reload();
-};
-
 const BrandingStatusAlert: React.FC<{
   stored: BrandingSettings;
   refreshFailed: boolean;
   onCheckAgain: () => void;
-  showReloadPage: boolean;
-}> = ({ stored, refreshFailed, onCheckAgain, showReloadPage }) => {
+}> = ({ stored, refreshFailed, onCheckAgain }) => {
   const checkAgain = (
     <AlertActionLink onClick={onCheckAgain} data-testid="branding-check-retry">
       Check again
@@ -140,13 +132,6 @@ const BrandingStatusAlert: React.FC<{
           isLiveRegion
           title={BRANDING_LIVE_MESSAGE}
           data-testid="branding-status-live"
-          actionLinks={
-            showReloadPage ? (
-              <AlertActionLink onClick={reloadPage} data-testid="branding-reload-page">
-                Reload page
-              </AlertActionLink>
-            ) : undefined
-          }
         >
           {BRANDING_LIVE_DETAIL}
         </Alert>
@@ -173,7 +158,6 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
   refreshFailed,
   onCheckAgain,
   showResetNotice,
-  showReloadPage,
   onSaved,
   onReload,
   onReset,
@@ -338,7 +322,6 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
               stored={stored}
               refreshFailed={refreshFailed}
               onCheckAgain={onCheckAgain}
-              showReloadPage={showReloadPage}
             />
           </StackItem>
           {showResetNotice ? (
@@ -349,11 +332,6 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({
                 isLiveRegion
                 title={BRANDING_RESET_MESSAGE}
                 data-testid="branding-reset-notice"
-                actionLinks={
-                  <AlertActionLink onClick={reloadPage} data-testid="branding-reset-reload-page">
-                    Reload page
-                  </AlertActionLink>
-                }
               />
             </StackItem>
           ) : null}

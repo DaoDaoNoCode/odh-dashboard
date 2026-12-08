@@ -1,22 +1,28 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { useThemeContext } from '@odh-dashboard/base-distribution';
 import type { PageBranding } from '@odh-dashboard/ui-core/utilities/branding';
+import { useLiveBranding } from '@odh-dashboard/ui-core/utilities/liveBranding';
 import PortalBrandLogo from '../PortalBrandLogo';
 
 jest.mock('@odh-dashboard/base-distribution', () => ({
   useThemeContext: jest.fn(),
   ShellDefaultLogo: () => <img alt="Red Hat AI (placeholder)" src="data:shell-logo" />,
 }));
+jest.mock('@odh-dashboard/ui-core/utilities/liveBranding', () => ({
+  useLiveBranding: jest.fn(),
+}));
 
 const mockUseThemeContext = jest.mocked(useThemeContext);
+const mockUseLiveBranding = jest.mocked(useLiveBranding);
 
 const LIGHT = '/maas-portal/branding/default/logo-light.svg?v=aaaa';
 const DARK = '/maas-portal/branding/default/logo-dark.svg?v=bbbb';
 
 const renderWith = (theme: 'light' | 'dark', brand?: PageBranding) => {
   mockUseThemeContext.mockReturnValue({ theme } as ReturnType<typeof useThemeContext>);
-  return render(<PortalBrandLogo brand={brand} />);
+  mockUseLiveBranding.mockReturnValue(brand ?? {});
+  return render(<PortalBrandLogo />);
 };
 
 describe('PortalBrandLogo', () => {
@@ -52,5 +58,16 @@ describe('PortalBrandLogo', () => {
   it('falls back to the portal name as alt text when the brand has a logo and no name', () => {
     renderWith('light', { logoLight: LIGHT, logoDark: DARK });
     expect(screen.getByRole('img')).toHaveAttribute('alt', 'MaaS Portal');
+  });
+
+  it('follows the live brand without a remount', () => {
+    const { rerender } = renderWith('light');
+    expect(screen.getByRole('img')).toHaveAttribute('src', 'data:shell-logo');
+    mockUseLiveBranding.mockReturnValue({ appName: 'Acme', logoLight: LIGHT, logoDark: DARK });
+    act(() => rerender(<PortalBrandLogo />));
+    expect(screen.getByRole('img')).toHaveAttribute('src', LIGHT);
+    mockUseLiveBranding.mockReturnValue({});
+    act(() => rerender(<PortalBrandLogo />));
+    expect(screen.getByRole('img')).toHaveAttribute('src', 'data:shell-logo');
   });
 });

@@ -284,7 +284,10 @@ func TestBrandLoaderKeepsTheLastGoodBrand(t *testing.T) {
 	require.NoError(t, l.refresh(context.Background()))
 	v = l.current()
 	assert.Same(t, good.brand, v.brand, "a refused brand keeps the one served before")
-	assert.Equal(t, good.index, v.index, "and the page rendered with it")
+	assert.Equal(t, pageStamp(t, string(good.index)).AppName, pageStamp(t, string(v.index)).AppName)
+	_, etag, err := brandAnswer(branding.DefaultBrand, l)
+	require.NoError(t, err)
+	assert.Equal(t, etag, pageStamp(t, string(v.index)).ETag, "the page names the answer with the refusal")
 	assert.Equal(t, "4", v.version)
 	assert.Equal(t, models.BrandingStateInvalid, viewStatus(v).State)
 	reads := store.reads.Load()
@@ -454,6 +457,8 @@ func TestBrandURLsInReadAPIMatchThePageAndResolve(t *testing.T) {
 			rr := httptest.NewRecorder()
 			app.Routes().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, APIPathPrefix+APIVersion+"/branding/default", nil))
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			apiETag := rr.Header().Get("ETag")
+			require.NotEmpty(t, apiETag)
 			var api models.Brand
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &api))
 			require.NotNil(t, api.Page)
@@ -474,6 +479,9 @@ func TestBrandURLsInReadAPIMatchThePageAndResolve(t *testing.T) {
 				assert.Equal(t, stamped.LogoDark, api.Page.LogoDark, name)
 				assert.Equal(t, stamped.Favicon, api.Page.Favicon, name)
 				assert.Contains(t, page, `href="`+api.Page.Favicon+`"`, name)
+				// The page names the answer it was rendered from, so its first check can send
+				// If-None-Match.
+				assert.Equal(t, apiETag, pageStamp(t, page).ETag, name)
 			}
 
 			for _, u := range []string{api.Page.LogoLight, api.Page.LogoDark, api.Page.Favicon} {
@@ -484,6 +492,25 @@ func TestBrandURLsInReadAPIMatchThePageAndResolve(t *testing.T) {
 			}
 		})
 	}
+}
+
+// pageStamp is the branding JSON a rendered page carries.
+func pageStamp(t *testing.T, page string) branding.PageBranding {
+	t.Helper()
+	m := regexp.MustCompile(`<script id="branding-json" type="application/json">(.*?)</script>`).FindStringSubmatch(page)
+	require.Len(t, m, 2, "the page carries branding JSON")
+	var out branding.PageBranding
+	require.NoError(t, json.Unmarshal([]byte(m[1]), &out))
+	return out
+}
+
+// After a save, the Node page is stamped with the answer the read API gives for the new brand.
+func TestPageBrandingStampsTheReadAPIAnswer(t *testing.T) {
+	app := newPageBrandingApp(t, true)
+	app.brands.applyNow(nameOnlyStored("Acme Next", "8"))
+	_, etag, err := brandAnswer(branding.DefaultBrand, app.brands)
+	require.NoError(t, err)
+	assert.Equal(t, etag, pageStamp(t, postPage(app, http.MethodPost, testPage).Body.String()).ETag)
 }
 
 func TestBrandedShellKeepsPerRequestNonce(t *testing.T) {

@@ -963,18 +963,32 @@ paths:
         Delivers what core-bff currently serves for the brand: the values injected into
         index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
         is stored, or loading has not completed, page is omitted and the UI retains built-in
-        styling. The dashboard and portal pages do not call it: they use the brand rendered into
-        index.html. The caller must be signed in.
+        styling. Open pages call this a few seconds after load, then about every 30 seconds while
+        visible, to pick up a changed brand without a reload, so the answer carries an ETag (a
+        hash of the body) and a request whose If-None-Match holds that ETag gets 304 with no body.
+        A branded index.html carries the ETag of the answer it was rendered from, so a page's
+        first call already sends If-None-Match. The caller must be signed in.
+      parameters:
+        - $ref: '#/components/parameters/BrandIfNoneMatch'
       responses:
         '200':
           description: Active brand payload for this UI and its load status.
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestID'
+            ETag:
+              $ref: '#/components/headers/BrandETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Brand'
+        '304':
+          description: The brand and its load status are unchanged since the ETag in If-None-Match.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            ETag:
+              $ref: '#/components/headers/BrandETag'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -993,8 +1007,8 @@ paths:
       denies the caller, the response is 403 with the message "your account is not allowed to
       change the brand settings". After a successful save, the handling core-bff sees the
       brand immediately; other dashboard and portal core-bff instances pick it up within
-      roughly 5 seconds. Pages that are already open show the new brand after a reload. These
-      paths are exposed on
+      roughly 5 seconds; already-open pages update by themselves within about 30 seconds,
+      without a reload (see GET /api/v1/branding/{brand}). These paths are exposed on
       OpenShift only when core-bff has --enable-branding-admin-api
       (ENABLE_BRANDING_ADMIN_API=true); otherwise they return 404. Every method requires admin:
       non-admin callers receive 403.
@@ -2963,6 +2977,19 @@ components:
       schema:
         type: string
         example: '123456'
+    BrandIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: >-
+        ETag from an earlier GET of the brand, or the one core-bff stamped into the page
+        (`etag` in the branding JSON of index.html, the ETag of the answer the page was rendered
+        from). When it matches the current answer, the response is 304 with no body. When it does not, this core-bff may serve an older brand than the
+        caller has seen (another replica loaded the new one first), so it first reads the stored
+        brand once, bounded to about 1 second and shared with other requests, then answers.
+      schema:
+        type: string
+        example: '"5f1c2a9e0b7d4c3a8e6f1b2d9c0a7e4f"'
     BrandName:
       name: brand
       in: path
@@ -2976,6 +3003,13 @@ components:
         example: default
 
   headers:
+    BrandETag:
+      description: >-
+        Strong ETag of the brand answer: a hash of the JSON body, so it changes whenever the
+        brand or its load status changes.
+      schema:
+        type: string
+        example: '"5f1c2a9e0b7d4c3a8e6f1b2d9c0a7e4f"'
     RequestID:
       description: Fresh BFF UUIDv4; incoming identifiers are replaced.
       schema:

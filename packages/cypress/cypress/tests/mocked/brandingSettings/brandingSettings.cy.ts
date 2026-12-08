@@ -65,9 +65,8 @@ describe('Branding settings', () => {
       .and('contain.text', 'Other dashboard pods and the MaaS portal, where installed, load it')
       .and(
         'contain.text',
-        'Every page shows it after a reload, including pages that are already open.',
+        'Pages that are already open update by themselves within about 30 seconds.',
       );
-    brandingSettings.findReloadPageButton().should('not.exist');
     brandingSettings
       .findChangedInfo()
       .should('contain.text', 'Last saved on this page by admin-user');
@@ -79,7 +78,7 @@ describe('Branding settings', () => {
       .should('have.attr', 'aria-label', 'Remove light logo');
   });
 
-  it('saves a name and a logo, then shows Loading and Live and offers to reload the page', () => {
+  it('saves a name and a logo, then shows Loading and Live', () => {
     let saved = false;
     cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, (req) => {
       req.reply(
@@ -122,15 +121,6 @@ describe('Branding settings', () => {
     brandingSettings.findCheckAgainButton().click();
     brandingSettings.findLiveStatus().should('exist');
     brandingSettings.findLoadingStatus().should('not.exist');
-
-    // Open pages keep the brand they loaded with; the saving tab offers a reload.
-    cy.window().then((win) => {
-      Object.assign(win, { brandingBeforeReload: true });
-    });
-    brandingSettings.findReloadPageButton().should('have.text', 'Reload page').click();
-    cy.window().should('not.have.property', 'brandingBeforeReload');
-    brandingSettings.findLiveStatus().should('exist');
-    brandingSettings.findReloadPageButton().should('not.exist');
   });
 
   it('shows why the stored brand is not valid', () => {
@@ -331,12 +321,7 @@ describe('Branding settings', () => {
       .should(
         'contain.text',
         'This dashboard is back to the default brand. Other dashboard pods and the MaaS portal, where installed, switch within about 5 seconds.',
-      )
-      .and(
-        'contain.text',
-        'Every page shows it after a reload, including pages that are already open.',
       );
-    brandingSettings.findResetReloadPageButton().should('have.text', 'Reload page');
     brandingSettings
       .findFieldHelper('productName')
       .should(

@@ -4,6 +4,7 @@ import {
   getBrandLogo,
   getDisplayProductName,
   readPageBranding,
+  readPageBrandingStamp,
   toPageBranding,
 } from '../branding';
 
@@ -109,5 +110,27 @@ describe('getBrandLogo', () => {
     expect(getBrandLogo('light', { logoLight: '/l.svg', logoDark: '/d.svg' })).toBe('/l.svg');
     expect(getBrandLogo('dark', { logoLight: '/l.svg', logoDark: '/d.svg' })).toBe('/d.svg');
     expect(getBrandLogo('dark', { logoLight: '/l.svg' })).toBeUndefined();
+  });
+});
+
+describe('readPageBrandingStamp', () => {
+  it('reads the ETag core-bff stamps next to the brand', () => {
+    expect(
+      readPageBrandingStamp(docWith(JSON.stringify({ appName: 'Acme', etag: '"0a1b"' }))),
+    ).toEqual({ etag: '"0a1b"' });
+  });
+
+  it('is empty without a stamp, and leaves out malformed fields', () => {
+    expect(readPageBrandingStamp(docWith(null))).toEqual({});
+    expect(readPageBrandingStamp(undefined)).toEqual({});
+    expect(readPageBrandingStamp(docWith('{'))).toEqual({});
+    expect(readPageBrandingStamp(docWith(JSON.stringify({ appName: 'Acme' })))).toEqual({});
+    expect(readPageBrandingStamp(docWith(JSON.stringify({ etag: 7 })))).toEqual({});
+  });
+
+  it('keeps the stamp out of the brand', () => {
+    expect(readPageBranding(docWith(JSON.stringify({ appName: 'Acme', etag: '"0a1b"' })))).toEqual({
+      appName: 'Acme',
+    });
   });
 });

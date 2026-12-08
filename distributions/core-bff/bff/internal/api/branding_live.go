@@ -132,17 +132,18 @@ func (l *brandLoader) read(ctx context.Context, catchUp bool) error {
 	return nil
 }
 
-// catchUp reads the brand once for a request that names a brand file version (?v=) this core-bff
-// does not serve. Replicas poll on their own, so a page rendered by a replica that already serves
-// a new brand can ask another, which has not polled yet, for the new files; reading now lets that
-// replica send the new bytes instead of the old ones.
+// catchUp reads the brand once for a request that names a brand this core-bff does not serve: a
+// brand file ?v= it has no file for, or a read API If-None-Match that is not its answer. Replicas
+// poll on their own, so an open page can learn a new brand from one replica and then ask another
+// that has not polled yet; reading now lets that replica answer with the new brand instead of
+// sending the page back to the old one.
 //
 // One catch-up read runs at a time. A request that comes while it runs does not start another: it
 // waits until that read ends or its own request ends, whichever is first. The read belongs to no
 // request (it runs in the loader's context, which shutdown cancels), so a caller that leaves does
-// not cut it short for the others; catchUpTimeout bounds it, so no request waits longer than that.
-// A new read starts no sooner than catchUpGap after the last one ended; a request inside the gap
-// answers with what is served now.
+// not cut it short for the others; catchUpTimeout bounds it, so no request waits longer than
+// that. A new read starts no sooner than catchUpGap after the last one ended; a request inside
+// the gap answers with what is served now.
 func (l *brandLoader) catchUp(ctx context.Context) {
 	l.catchUpMu.Lock()
 	done := l.catchUpDone
@@ -253,19 +254,34 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 		slog.String("ui", string(l.ui)), slog.Int("assets", len(brand.Assets())))
 }
 
-// renderIndex is index.html with v's brand; nil when v has no brand or there is no index.html to
-// render.
+// renderIndex is index.html with v's brand, stamped with the read API answer for v; nil when v
+// has no brand or there is no index.html to render.
 func (l *brandLoader) renderIndex(v *brandView) ([]byte, error) {
 	if v.brand == nil || l.page == nil {
 		return nil, nil
 	}
-	return branding.RenderIndex(l.page, v.brand, l.ui)
+	return branding.RenderIndex(l.page, v.brand, l.ui, l.liveStamp(v))
+}
+
+// liveStamp names the read API answer for v, for the page rendered from v. An answer that cannot
+// be built stamps nothing; the page then starts its checks as an unstamped page does.
+func (l *brandLoader) liveStamp(v *brandView) branding.Live {
+	_, etag, err := answerFor(l.key, l.ui, v)
+	if err != nil {
+		return branding.Live{}
+	}
+	return branding.Live{ETag: etag}
 }
 
 // refuse marks rv as unusable while continuing to expose whatever brand was active beforehand.
 func (l *brandLoader) refuse(cur *brandView, rv, reason string) {
 	next := *cur
 	next.gen, next.loaded, next.seen, next.empty, next.refused = cur.gen+1, true, rv, false, reason
+	// The status in the read API answer changed, so stamp the page again; the brand on it rendered
+	// before, so a failure here only keeps the page stamped with the answer before.
+	if index, err := l.renderIndex(&next); err == nil {
+		next.index = index
+	}
 	l.view.Store(&next)
 	l.logger.Warn("stored brand refused; keeping the brand served before",
 		slog.String("brand", l.key), slog.String("version", rv), slog.String("reason", reason),

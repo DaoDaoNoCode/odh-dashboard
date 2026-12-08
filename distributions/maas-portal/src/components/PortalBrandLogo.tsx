@@ -1,23 +1,21 @@
 import React from 'react';
 import { Brand } from '@patternfly/react-core';
 import { ShellDefaultLogo, useThemeContext } from '@odh-dashboard/base-distribution';
-import {
-  brandOr,
-  getBrandLogo,
-  PAGE_BRANDING,
-  type PageBranding,
-} from '@odh-dashboard/ui-core/utilities/branding';
+import { brandOr, getBrandLogo } from '@odh-dashboard/ui-core/utilities/branding';
+import { useLiveBranding } from '@odh-dashboard/ui-core/utilities/liveBranding';
 
 /**
  * Portal masthead logo (RHAISTRAT-3163 POC), registered through `app.masthead/brand` in
  * ../extensions.ts.
  *
- * It shows the brand stamped into the page; a changed brand shows after a reload. Without a brand
- * logo it shows the shell's own logo. core-bff fills logoDark with the light logo when no dark one
- * is set, so the dark theme always has a brand logo when the light one exists.
+ * It follows the live brand: the one stamped into the page, then whatever the periodic check finds,
+ * so a logo added, changed or removed by an admin shows without a reload. Without a brand logo it
+ * shows the shell's own logo. core-bff fills logoDark with the light logo when no dark one is set,
+ * so the dark theme always has a brand logo when the light one exists.
  */
-const PortalBrandLogo: React.FC<{ brand?: PageBranding }> = ({ brand = PAGE_BRANDING }) => {
+const PortalBrandLogo: React.FC = () => {
   const { theme } = useThemeContext();
+  const brand = useLiveBranding();
   const logo = getBrandLogo(theme === 'dark' ? 'dark' : 'light', brand);
   if (!logo) {
     return <ShellDefaultLogo />;

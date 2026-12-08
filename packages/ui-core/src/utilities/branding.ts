@@ -15,7 +15,7 @@ export type PageBranding = {
   aboutText?: string;
   logoLight?: string;
   logoDark?: string;
-  /** Tab icon URL; core-bff also puts it on the page's favicon link. */
+  /** Tab icon URL; open pages set it on the favicon link when the brand changes. */
   favicon?: string;
 };
 
@@ -32,7 +32,10 @@ const BRANDING_KEYS: (keyof PageBranding)[] = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Keeps the known string fields of the stamped branding JSON; undefined when none is set. */
+/**
+ * Keeps the known string fields of a branding object (the stamped JSON, or `page` in the brand read
+ * API answer); undefined when none is set.
+ */
 export const toPageBranding = (value: unknown): PageBranding | undefined => {
   if (!isRecord(value)) {
     return undefined;
@@ -70,11 +73,32 @@ export const readPageBranding = (
 ): PageBranding | undefined => toPageBranding(readStampedJSON(doc));
 
 /**
+ * The read API answer core-bff rendered the page from, as it stamps it next to the brand: the
+ * answer's ETag. Pages start their live checks from it.
+ */
+export type PageBrandingStamp = { etag?: string };
+
+/** Reads the stamp from the branding JSON; fields that are missing or malformed are left out. */
+export const readPageBrandingStamp = (
+  doc: Document | undefined = pageDocument(),
+): PageBrandingStamp => {
+  const value = readStampedJSON(doc);
+  if (!isRecord(value)) {
+    return {};
+  }
+  const { etag } = value;
+  return typeof etag === 'string' && etag ? { etag } : {};
+};
+
+/**
  * Page branding captured on first import of this module (undefined when no document is available).
  * Acts as the implicit default for getDisplayProductName, brandOr, and getBrandLogo; deliberately
  * omitted from the utilities barrel export.
  */
 export const PAGE_BRANDING: PageBranding | undefined = readPageBranding();
+
+/** The stamp read with PAGE_BRANDING; empty for a page without one. */
+export const PAGE_BRANDING_STAMP: PageBrandingStamp = readPageBrandingStamp();
 
 /**
  * Build-time product identifier. Use where code must know the installed product—support paths,

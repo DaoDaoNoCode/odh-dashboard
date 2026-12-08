@@ -133,12 +133,28 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
     expectSuccess(await restrictedClient.get(BRAND_PATH));
   });
 
-  it('should cache a brand file only under the version it is served at', async () => {
+  it('should answer an unchanged brand with 304 for its ETag', async () => {
+    // Open pages ask about every 30 seconds with the ETag of the brand they show.
+    const { response } = expectSuccess(await apiClient.get(BRAND_PATH));
+    const { etag } = response.headers;
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+    const unchanged = expectError(
+      await apiClient.get(BRAND_PATH, { headers: { 'If-None-Match': etag } }),
+      304,
+    );
+    expect(unchanged.headers?.etag).toBe(etag);
+    expectSuccess(await apiClient.get(BRAND_PATH, { headers: { 'If-None-Match': '"other"' } }));
+  });
+
+  it('should cache a brand file only under the version its ETag names', async () => {
     const brand = expectSuccess(await apiClient.get(BRAND_PATH)).response.data as BrandBody;
     const url = brand.page?.logoLight ?? '';
+    const version = new URL(url, 'http://localhost').searchParams.get('v') ?? '';
+    expect(version).toMatch(/^[0-9a-f]{16}$/);
     const { response } = expectSuccess(await apiClient.get(url));
     expect(response.data).toBe(LOGO);
     expect(response.headers['content-security-policy']).toContain('sandbox');
+    expect(response.headers.etag).toBe(`"${version}"`);
     expect(response.headers['cache-control']).toContain('immutable');
     const unversioned = expectSuccess(await apiClient.get(url.split('?')[0])).response;
     expect(unversioned.headers['cache-control']).toContain('no-store');

@@ -3,6 +3,8 @@ package api
 // RHAISTRAT-3163 POC: inject branding into HTML responses and add HTTP handlers for brand assets.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -51,8 +53,10 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var brand *branding.Brand
 	ui := branding.UINone
+	var live branding.Live
 	if l := app.brandLoaderFor(app.brandForRequest(r)); l != nil {
-		brand, ui = l.current().brand, l.ui
+		v := l.current()
+		brand, ui, live = v.brand, l.ui, l.liveStamp(v)
 	}
 	if brand == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -63,7 +67,7 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "page too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	out, err := branding.RenderIndex(page, brand, ui)
+	out, err := branding.RenderIndex(page, brand, ui, live)
 	if err != nil {
 		app.logger.Error("page branding failed", slog.Any("error", err))
 		http.Error(w, "page branding failed", http.StatusInternalServerError)
@@ -103,9 +107,10 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", asset.ContentType)
 	w.Header().Set("X-Content-Type-Options", constants.XContentTypeOptionsNoSniff)
-	// The URL in the page carries the file's hash as ?v=, so that URL may be cached for good. Any
-	// other request gets the file served now and must not cache it: a replica that still serves
-	// older bytes cannot get them cached under the new URL.
+	// The ETag names the version of the bytes sent, so a page can tell whether it got the file it
+	// asked for. The URL in the page carries the file's hash as ?v=, so that URL may be cached for
+	// good. Any other request gets the file served now and must not cache it.
+	w.Header().Set("ETag", `"`+asset.Hash+`"`)
 	if want == asset.Hash {
 		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlImmutable)
 	} else {
@@ -147,20 +152,63 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 		app.notFoundResponse(w, r)
 		return
 	}
-	v := l.current()
-	out := models.Brand{Brand: name, Version: v.version, Status: viewStatus(v)}
-	if v.brand != nil {
-		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
-		p := v.brand.PageData(branding.PublicPathFor(l.ui))
-		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
-	}
-	body, err := json.Marshal(out)
+	body, etag, err := brandAnswer(name, l)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
+	// A page that names another answer has seen a brand this replica does not serve, maybe a newer
+	// one another replica loaded first. Catch up before answering, so the page is not sent back to
+	// the brand it replaced.
+	if inm := r.Header.Get("If-None-Match"); inm != "" && !etagMatches(inm, etag) {
+		l.catchUp(r.Context())
+		if body, etag, err = brandAnswer(name, l); err != nil {
+			app.serverErrorResponse(w, r, err)
+			return
+		}
+	}
+	// Open pages ask about every 30 seconds; an unchanged answer costs them a 304 without a body.
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	w.Header().Set("ETag", etag)
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(body, '\n'))
+}
+
+// brandAnswer is the read API answer for the brand l serves now, and its ETag.
+func brandAnswer(name string, l *brandLoader) ([]byte, string, error) {
+	return answerFor(name, l.ui, l.current())
+}
+
+// answerFor is the read API answer for view v of brand name, and its ETag. The page stamp
+// (liveStamp) uses it too, so a page names the answer it was rendered from.
+func answerFor(name string, ui branding.UI, v *brandView) ([]byte, string, error) {
+	out := models.Brand{Brand: name, Version: v.version, Status: viewStatus(v)}
+	if v.brand != nil {
+		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
+		p := v.brand.PageData(branding.PublicPathFor(ui))
+		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(body)
+	return body, `"` + hex.EncodeToString(sum[:16]) + `"`, nil
+}
+
+// etagMatches reports whether an If-None-Match header names etag (weak comparison, as RFC 9110
+// asks for If-None-Match), or is "*".
+func etagMatches(ifNoneMatch, etag string) bool {
+	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+		candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "W/")
+		if candidate == "*" || candidate == etag {
+			return true
+		}
+	}
+	return false
 }

@@ -127,14 +127,6 @@ class BrandingSettings {
     return cy.findByTestId('branding-status-live');
   }
 
-  findReloadPageButton() {
-    return cy.findByTestId('branding-reload-page');
-  }
-
-  findResetReloadPageButton() {
-    return cy.findByTestId('branding-reset-reload-page');
-  }
-
   findInvalidStatus() {
     return cy.findByTestId('branding-status-invalid');
   }

@@ -2,8 +2,8 @@ import { PluginStore } from '@odh-dashboard/plugin-core';
 import { isMastheadBrandExtension } from '@odh-dashboard/plugin-core/extension-points';
 import localExtensions from '../extensions';
 
-// The brand extension does not depend on a brand being set: PortalBrandLogo shows the logo of the
-// brand rendered into the page or the shell's own one.
+// The brand can change while a page is open, so the brand extension does not depend on the brand
+// stamped at load: PortalBrandLogo shows the brand logo or the shell's own one.
 describe('portal brand extension', () => {
   let warnSpy: jest.SpyInstance;
 
