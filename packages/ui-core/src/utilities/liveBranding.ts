@@ -1,8 +1,10 @@
 import * as React from 'react';
 import {
   PAGE_BRANDING,
+  PAGE_BRANDING_STAMP,
   PRODUCT_IDENTITY_NAME,
   type PageBranding,
+  type PageBrandingStamp,
   toPageBranding,
 } from './branding';
 
@@ -11,10 +13,14 @@ import {
  * portal.
  *
  * The first paint stays server-side: core-bff stamps the brand into index.html and the page starts
- * from that. While the tab is visible it asks core-bff's brand read API about every 30 seconds,
- * and right away when the tab becomes visible or gets focus; hidden tabs do not ask. The answer
- * carries an ETag, so an unchanged brand costs a 304. A failed or slow check keeps what the tab
- * shows; every check gives up after LIVE_BRANDING_FETCH_TIMEOUT_MS.
+ * from that. Next to the brand it stamps the ETag of the read API answer the page was rendered
+ * from and the stored brand's revision, so the first check already sends If-None-Match and the
+ * revision guard below holds from load. While the tab is visible it asks core-bff's brand read API
+ * LIVE_BRANDING_FIRST_CHECK_MS after start, then about every 30 seconds, and right away when the
+ * tab becomes visible or gets focus; hidden tabs do not ask. The early first check corrects a page
+ * that a replica rendered before it loaded the latest brand. An unchanged brand costs a 304. A
+ * failed or slow check keeps what the tab shows; every check gives up after
+ * LIVE_BRANDING_FETCH_TIMEOUT_MS.
  *
  * A new brand is applied only after every new file (logos, favicon) has loaded and its bytes are
  * the version its URL names: `?v=` is the first 16 hex characters of the file's SHA-256, and the
@@ -25,9 +31,11 @@ import {
  *
  * Replicas load a new brand a few seconds apart, so a check can reach one that still serves the
  * brand the tab just replaced. The answer carries the stored brand's revision (a save counter), and
- * for LIVE_BRANDING_REVISION_GUARD_MS after a change the tab does not take a brand with a lower
- * revision. After that it takes what the server says, so a brand store that was recreated (its
- * counter back at 0) still reaches open tabs.
+ * for LIVE_BRANDING_REVISION_GUARD_MS after a change (or after load, from the stamped revision) the
+ * tab does not take a brand with a lower revision. After that it takes what the server says, so a
+ * brand store that was recreated (its counter back at 0) still reaches open tabs. A page loaded
+ * without a brand has no stamp: its first check sends no If-None-Match and it has no revision
+ * until an answer tells it one.
  *
  * The tab title is the brand's name. The store changes it only when it still shows a name the store
  * set, alone or as the prefix or suffix of a page's own title, so a page that sets its own title
@@ -36,6 +44,11 @@ import {
 
 /** How often a visible tab asks for the served brand. */
 export const LIVE_BRANDING_INTERVAL_MS = 30_000;
+/**
+ * When a visible tab first asks after start: a little over the 5 seconds core-bff replicas take
+ * between brand reads, so the replica that rendered the page has read the latest brand by then.
+ */
+export const LIVE_BRANDING_FIRST_CHECK_MS = 6_000;
 /** Least time between two checks that focus or visibility changes start. */
 export const LIVE_BRANDING_MIN_GAP_MS = 2_000;
 /** A check (the brand answer and its files) that takes longer than this is given up. */
@@ -108,6 +121,8 @@ const retitle = (title: string, from: string, to: string): string | undefined =>
 export type LiveBrandingEnv = {
   /** The brand stamped into the page at load. */
   initial: PageBranding | undefined;
+  /** The read API answer the page was rendered from, stamped next to the brand. */
+  stamp?: PageBrandingStamp;
   doc: Document;
   fetchFn: typeof fetch;
   /** Tab title without a brand: the build's product name. */
@@ -135,10 +150,13 @@ export const createLiveBranding = (env: LiveBrandingEnv): LiveBranding => {
   const { doc, fetchFn, subtle } = env;
   const fetchTimeoutMs = env.fetchTimeoutMs ?? LIVE_BRANDING_FETCH_TIMEOUT_MS;
   let brand = env.initial;
-  let etag: string | undefined;
-  // Revision of the brand shown, once an answer told it; when the shown brand last changed.
-  let revision: number | undefined;
+  let etag = env.stamp?.etag;
+  // Revision of the brand shown, from the stamp or once an answer told it; when the shown brand
+  // last changed (load counts as a change).
+  let revision = env.stamp?.revision;
   let changedAt = env.now();
+  // The first check after start is still to come; it runs once per page.
+  let firstCheckDue = true;
   let inFlight: Promise<void> | undefined;
   let again = false;
   let lastStart = 0;
@@ -309,15 +327,25 @@ export const createLiveBranding = (env: LiveBrandingEnv): LiveBranding => {
         check();
       }
     };
-    const timer = win?.setInterval(() => {
+    const checkIfVisible = () => {
       if (visible()) {
         lastStart = env.now();
         check();
       }
-    }, intervalMs);
+    };
+    const first = firstCheckDue
+      ? win?.setTimeout(() => {
+          firstCheckDue = false;
+          checkIfVisible();
+        }, Math.min(LIVE_BRANDING_FIRST_CHECK_MS, intervalMs))
+      : undefined;
+    const timer = win?.setInterval(checkIfVisible, intervalMs);
     doc.addEventListener('visibilitychange', checkSoon);
     win?.addEventListener('focus', checkSoon);
     return () => {
+      if (first !== undefined) {
+        win?.clearTimeout(first);
+      }
       if (timer !== undefined) {
         win?.clearInterval(timer);
       }
@@ -363,6 +391,7 @@ const pageLiveBranding: LiveBranding | undefined =
     ? undefined
     : createLiveBranding({
         initial: PAGE_BRANDING,
+        stamp: PAGE_BRANDING_STAMP,
         doc: document,
         fetchFn: (...args) => fetch(...args),
         defaultTitle: PRODUCT_IDENTITY_NAME,

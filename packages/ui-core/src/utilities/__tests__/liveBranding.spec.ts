@@ -4,6 +4,7 @@ import {
   brandFileHash,
   createLiveBranding,
   DEFAULT_ICON_ATTR,
+  LIVE_BRANDING_FIRST_CHECK_MS,
   LIVE_BRANDING_INTERVAL_MS,
   LIVE_BRANDING_MIN_GAP_MS,
   LIVE_BRANDING_REVISION_GUARD_MS,
@@ -12,7 +13,7 @@ import {
   useLiveBranding,
   type LiveBranding,
 } from '../liveBranding';
-import type { PageBranding } from '../branding';
+import type { PageBranding, PageBrandingStamp } from '../branding';
 
 const API = '/core-bff/api/v1/branding/default';
 
@@ -82,7 +83,12 @@ const apiCalls = () => fetchFn.mock.calls.filter(([url]) => url === API);
 
 let subtle: SubtleCrypto | undefined;
 
-const setUpPage = (initial: PageBranding | undefined, iconHref?: string, defaultHref?: string) => {
+const setUpPage = (
+  initial: PageBranding | undefined,
+  iconHref?: string,
+  defaultHref?: string,
+  stamp?: PageBrandingStamp,
+) => {
   document.head.innerHTML = '';
   document.title = initial?.appName ?? 'Red Hat OpenShift AI';
   if (iconHref) {
@@ -96,6 +102,7 @@ const setUpPage = (initial: PageBranding | undefined, iconHref?: string, default
   }
   return createLiveBranding({
     initial,
+    stamp,
     doc: document,
     fetchFn: fetchFn as unknown as typeof fetch,
     defaultTitle: 'Red Hat OpenShift AI',
@@ -165,6 +172,66 @@ describe('createLiveBranding', () => {
     expect(apiCalls()[1][1]?.headers).toEqual({ 'If-None-Match': '"e1"' });
     expect(live.getBrand()).toBe(OLD);
     expect(document.title).toBe('Acme');
+  });
+
+  it('sends the stamped ETag on the first check, so a lagging replica catches up', async () => {
+    live = setUpPage(OLD, OLD.favicon, undefined, { etag: '"e1"', revision: 4 });
+    stop = live.start(API);
+    api = { status: 304, etag: '"e1"' };
+    await live.check();
+    expect(apiCalls()[0][1]?.headers).toEqual({ 'If-None-Match': '"e1"' });
+    expect(live.getBrand()).toBe(OLD);
+  });
+
+  it('refuses an older revision from load on, when the page is stamped with its revision', async () => {
+    live = setUpPage(NEW, NEW.favicon, undefined, { etag: '"e2"', revision: 5 });
+    stop = live.start(API);
+    // Another replica has not loaded the brand this page was rendered with.
+    now += 3_000;
+    api = brandAnswer(OLD, '"e1"', 4);
+    await live.check();
+    expect(live.getBrand()).toBe(NEW);
+    expect(document.title).toBe('Beta');
+    expect(apiCalls().at(-1)?.[1]?.headers).toEqual({ 'If-None-Match': '"e2"' });
+
+    // After the guard time, a lower revision is taken (a brand store that was recreated).
+    now += LIVE_BRANDING_REVISION_GUARD_MS;
+    await live.check();
+    expect(live.getBrand()).toEqual(OLD);
+  });
+
+  it('corrects a page rendered by a replica that had not loaded the latest brand, at the first check', async () => {
+    // The replica that rendered the page still served Acme (revision 4).
+    live = setUpPage(OLD, OLD.favicon, undefined, { etag: '"e1"', revision: 4 });
+    stop = live.start(API);
+    api = brandAnswer(NEW, '"e2"', 5);
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_BRANDING_FIRST_CHECK_MS - 1);
+    });
+    expect(apiCalls()).toHaveLength(0);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(apiCalls()).toHaveLength(1);
+    expect(apiCalls()[0][1]?.headers).toEqual({ 'If-None-Match': '"e1"' });
+    await live.check();
+    expect(live.getBrand()).toEqual(NEW);
+    expect(document.title).toBe('Beta');
+  });
+
+  it('runs the early first check once per page, not again when checks restart', async () => {
+    live = setUpPage(OLD, OLD.favicon);
+    stop = live.start(API);
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_BRANDING_FIRST_CHECK_MS);
+    });
+    expect(apiCalls()).toHaveLength(1);
+    stop();
+    stop = live.start(API);
+    await act(async () => {
+      jest.advanceTimersByTime(LIVE_BRANDING_INTERVAL_MS - 1);
+    });
+    expect(apiCalls()).toHaveLength(1);
   });
 
   it('keeps the brand when a check fails or answers 404', async () => {
@@ -397,14 +464,15 @@ describe('createLiveBranding', () => {
     await act(async () => {
       jest.advanceTimersByTime(LIVE_BRANDING_INTERVAL_MS);
     });
-    expect(apiCalls()).toHaveLength(1);
+    // The early first check and the first interval check.
+    expect(apiCalls()).toHaveLength(2);
 
     stopSecond();
     await act(async () => {
       jest.advanceTimersByTime(LIVE_BRANDING_INTERVAL_MS * 2);
     });
     await live.check();
-    expect(apiCalls()).toHaveLength(1);
+    expect(apiCalls()).toHaveLength(2);
   });
 
   it('checks every 30 seconds only while the tab is visible', async () => {

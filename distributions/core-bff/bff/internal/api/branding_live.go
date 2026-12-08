@@ -239,16 +239,14 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 		return
 	}
 	brand := parsed.For(l.ui, l.key)
-	var index []byte
-	if brand != nil && l.page != nil {
-		if index, err = branding.RenderIndex(l.page, brand, l.ui); err != nil {
-			l.logger.Error("brand page rendering failed", slog.String("brand", l.key), slog.Any("error", err))
-			l.refuse(cur, rv, "the page could not be rendered with this brand")
-			return
-		}
+	next := &brandView{gen: cur.gen + 1, loaded: true, seen: rv, empty: parsed == nil, version: rv,
+		revision: stored.Revision, brand: brand}
+	if next.index, err = l.renderIndex(next); err != nil {
+		l.logger.Error("brand page rendering failed", slog.String("brand", l.key), slog.Any("error", err))
+		l.refuse(cur, rv, "the page could not be rendered with this brand")
+		return
 	}
-	l.view.Store(&brandView{gen: cur.gen + 1, loaded: true, seen: rv, empty: parsed == nil, version: rv,
-		revision: stored.Revision, brand: brand, index: index})
+	l.view.Store(next)
 	if brand == nil {
 		l.logger.Info("brand loaded; nothing to serve for this UI", slog.String("brand", l.key), slog.String("version", rv))
 		return
@@ -257,10 +255,34 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 		slog.String("ui", string(l.ui)), slog.Int("assets", len(brand.Assets())))
 }
 
+// renderIndex is index.html with v's brand, stamped with the read API answer for v; nil when v
+// has no brand or there is no index.html to render.
+func (l *brandLoader) renderIndex(v *brandView) ([]byte, error) {
+	if v.brand == nil || l.page == nil {
+		return nil, nil
+	}
+	return branding.RenderIndex(l.page, v.brand, l.ui, l.liveStamp(v))
+}
+
+// liveStamp names the read API answer for v, for the page rendered from v. An answer that cannot
+// be built stamps nothing; the page then starts its checks as an unstamped page does.
+func (l *brandLoader) liveStamp(v *brandView) branding.Live {
+	_, etag, err := answerFor(l.key, l.ui, v)
+	if err != nil {
+		return branding.Live{}
+	}
+	return branding.Live{ETag: etag, Revision: v.revision}
+}
+
 // refuse marks rv as unusable while continuing to expose whatever brand was active beforehand.
 func (l *brandLoader) refuse(cur *brandView, rv, reason string) {
 	next := *cur
 	next.gen, next.loaded, next.seen, next.empty, next.refused = cur.gen+1, true, rv, false, reason
+	// The status in the read API answer changed, so stamp the page again; the brand on it rendered
+	// before, so a failure here only keeps the page stamped with the answer before.
+	if index, err := l.renderIndex(&next); err == nil {
+		next.index = index
+	}
 	l.view.Store(&next)
 	l.logger.Warn("stored brand refused; keeping the brand served before",
 		slog.String("brand", l.key), slog.String("version", rv), slog.String("reason", reason),

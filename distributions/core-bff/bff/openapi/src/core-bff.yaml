@@ -963,9 +963,11 @@ paths:
         Delivers what core-bff currently serves for the brand: the values injected into
         index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
         is stored, or loading has not completed, page is omitted and the UI retains built-in
-        styling. Open pages call this about every 30 seconds while visible to pick up a changed
-        brand without a reload, so the answer carries an ETag (a hash of the body) and a request
-        whose If-None-Match holds that ETag gets 304 with no body. The caller must be signed in;
+        styling. Open pages call this a few seconds after load, then about every 30 seconds while
+        visible, to pick up a changed brand without a reload, so the answer carries an ETag (a
+        hash of the body) and a request whose If-None-Match holds that ETag gets 304 with no body.
+        A branded index.html carries the ETag and revision of the answer it was rendered from, so
+        a page's first call already sends If-None-Match. The caller must be signed in;
         core-bff reuses the user name it resolved for the same token for up to 60 seconds, so
         most of these checks cost no request to the Kubernetes API server.
       parameters:
@@ -3000,8 +3002,9 @@ components:
       in: header
       required: false
       description: >-
-        ETag from an earlier GET of the brand. When it matches the current answer, the response
-        is 304 with no body. When it does not, this core-bff may serve an older brand than the
+        ETag from an earlier GET of the brand, or the one core-bff stamped into the page
+        (`etag` in the branding JSON of index.html, the ETag of the answer the page was rendered
+        from). When it matches the current answer, the response is 304 with no body. When it does not, this core-bff may serve an older brand than the
         caller has seen (another replica loaded the new one first), so it first reads the stored
         brand once, bounded to about 1 second and shared with other requests, then answers.
       schema:

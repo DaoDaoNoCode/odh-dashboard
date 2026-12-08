@@ -50,20 +50,49 @@ export const toPageBranding = (value: unknown): PageBranding | undefined => {
   return Object.keys(brand).length > 0 ? brand : undefined;
 };
 
-/** Reads branding from the embedded JSON script tag; yields undefined when the element is absent or JSON parsing fails. */
-export const readPageBranding = (
-  // Outside a browser—for example Node tooling that imports this module—`document` does not exist.
-  doc: Document | undefined = typeof document === 'undefined' ? undefined : document,
-): PageBranding | undefined => {
+// Outside a browser (for example Node tooling that imports this module) `document` does not exist.
+const pageDocument = (): Document | undefined =>
+  typeof document === 'undefined' ? undefined : document;
+
+/** The parsed branding JSON of doc; undefined when the element is absent or not JSON. */
+const readStampedJSON = (doc: Document | undefined): unknown => {
   const text = doc?.getElementById(BRANDING_ELEMENT_ID)?.textContent;
   if (!text) {
     return undefined;
   }
   try {
-    return toPageBranding(JSON.parse(text));
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
+};
+
+/** Reads branding from the embedded JSON script tag; yields undefined when the element is absent or JSON parsing fails. */
+export const readPageBranding = (
+  doc: Document | undefined = pageDocument(),
+): PageBranding | undefined => toPageBranding(readStampedJSON(doc));
+
+/**
+ * The read API answer core-bff rendered the page from, as it stamps it next to the brand: the
+ * answer's ETag and the stored brand's revision. Pages start their live checks from it.
+ */
+export type PageBrandingStamp = { etag?: string; revision?: number };
+
+/** Reads the stamp from the branding JSON; fields that are missing or malformed are left out. */
+export const readPageBrandingStamp = (
+  doc: Document | undefined = pageDocument(),
+): PageBrandingStamp => {
+  const value = readStampedJSON(doc);
+  if (!isRecord(value)) {
+    return {};
+  }
+  const { etag, revision } = value;
+  return {
+    ...(typeof etag === 'string' && etag ? { etag } : {}),
+    ...(typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0
+      ? { revision }
+      : {}),
+  };
 };
 
 /**
@@ -72,6 +101,9 @@ export const readPageBranding = (
  * omitted from the utilities barrel export.
  */
 export const PAGE_BRANDING: PageBranding | undefined = readPageBranding();
+
+/** The stamp read with PAGE_BRANDING; empty for a page without one. */
+export const PAGE_BRANDING_STAMP: PageBrandingStamp = readPageBrandingStamp();
 
 /**
  * Build-time product identifier. Use where code must know the installed product—support paths,

@@ -53,8 +53,10 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var brand *branding.Brand
 	ui := branding.UINone
+	var live branding.Live
 	if l := app.brandLoaderFor(app.brandForRequest(r)); l != nil {
-		brand, ui = l.current().brand, l.ui
+		v := l.current()
+		brand, ui, live = v.brand, l.ui, l.liveStamp(v)
 	}
 	if brand == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -65,7 +67,7 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "page too large or unreadable", http.StatusRequestEntityTooLarge)
 		return
 	}
-	out, err := branding.RenderIndex(page, brand, ui)
+	out, err := branding.RenderIndex(page, brand, ui, live)
 	if err != nil {
 		app.logger.Error("page branding failed", slog.Any("error", err))
 		http.Error(w, "page branding failed", http.StatusInternalServerError)
@@ -179,11 +181,16 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 
 // brandAnswer is the read API answer for the brand l serves now, and its ETag.
 func brandAnswer(name string, l *brandLoader) ([]byte, string, error) {
-	v := l.current()
+	return answerFor(name, l.ui, l.current())
+}
+
+// answerFor is the read API answer for view v of brand name, and its ETag. The page stamp
+// (liveStamp) uses it too, so a page names the answer it was rendered from.
+func answerFor(name string, ui branding.UI, v *brandView) ([]byte, string, error) {
 	out := models.Brand{Brand: name, Version: v.version, Revision: v.revision, Status: viewStatus(v)}
 	if v.brand != nil {
 		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
-		p := v.brand.PageData(branding.PublicPathFor(l.ui))
+		p := v.brand.PageData(branding.PublicPathFor(ui))
 		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
 	}
 	body, err := json.Marshal(out)

@@ -22,6 +22,9 @@ const ACME = {
   favicon: `/branding/default/favicon.svg?v=${LOGO_VERSION}`,
 };
 
+// The first check runs 6 seconds after the page starts checking; allow for a slow page load.
+const FIRST_CHECK_TIMEOUT = 20_000;
+
 /** Brand files as core-bff serves them: the ETag is the hash the URL asks for. */
 const interceptBrandFiles = () => {
   cy.intercept({ method: 'GET', pathname: /^\/branding\/default\// }, (req) => {
@@ -112,6 +115,9 @@ describe('Live brand in open pages', () => {
     cy.visitWithLogin('/');
     markWindow();
     appChrome.findMastheadLogo().should('have.attr', 'src').and('contain', '/images/');
+    // The early first check, a few seconds after load, finds no brand yet.
+    cy.wait('@getBrand', { timeout: FIRST_CHECK_TIMEOUT });
+    appChrome.findMastheadLogo().should('have.attr', 'src').and('contain', '/images/');
 
     // Another admin saves; this tab learns of it at its next check.
     cy.then(() => {
@@ -129,6 +135,18 @@ describe('Live brand in open pages', () => {
     cy.tick(30_000);
     cy.wait('@getBrand').its('response.statusCode').should('eq', 304);
     findBrandLogo();
+    windowStillMarked();
+  });
+
+  it('corrects a page rendered without the latest brand at its first check, a few seconds after load', () => {
+    // The replica that rendered the page had not loaded the saved brand yet; the API has it.
+    interceptBrandAPI(() => true);
+    cy.visitWithLogin('/');
+    markWindow();
+    cy.wait('@getBrand', { timeout: FIRST_CHECK_TIMEOUT });
+    findBrandLogo();
+    cy.title().should('eq', 'Acme AI Cloud');
+    appChrome.findFavicon().should('have.attr', 'href', ACME.favicon);
     windowStillMarked();
   });
 });
