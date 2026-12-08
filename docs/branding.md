@@ -144,15 +144,35 @@ and the brand read route answers 404.
 1. Pages already open update by themselves, without a reload: the masthead logo, the tab title and
    icon, and the About dialog's name and text. While a tab is visible it asks
    `GET /core-bff/api/v1/branding/default` (the portal: `/maas-portal/core-bff/api/v1/branding/default`)
-   about every 30 seconds, and at once when the tab becomes visible or gets focus; hidden tabs do
-   not ask. The answer carries an ETag, so an unchanged brand costs a 304 without a body. The tab on
-   the Branding page that saved or reset asks at once. A new brand is applied only after its new
-   files have loaded and each file's ETag (its hash) matches the `?v=` of its URL. A pod asked for a
-   `?v=` it does not serve reads the brand once before it answers (at most once a second, for at
-   most 2 seconds), so a tab that learned of a new brand from one pod gets the new file from a pod
-   that has not checked yet. A failed check, or an answer from a pod that has not loaded the brand,
-   keeps what the tab shows. Other text that names the product (page titles, help texts) changes
-   after a reload.
+   about every 30 seconds, and at once when the tab becomes visible or gets focus (at most every
+   2 seconds); hidden tabs do not ask. The tab on the Branding page that saved or reset asks at
+   once. A check that takes longer than 10 seconds is given up.
+1. A new brand is applied only after its new files have loaded and the page has checked their
+   bytes: `?v=` is the first 16 hex characters of the file's SHA-256, and the page hashes what it
+   got, so headers a proxy changed or dropped do not matter. Browsers hash only in secure contexts
+   (https or localhost); elsewhere a file counts as checked only when its ETag names the version of
+   its URL, and the brand waits for the next check otherwise.
+1. Pods load a new brand a few seconds apart. A pod asked for a `?v=` it does not serve, or for the
+   read API with an `If-None-Match` that is not its answer, reads the brand once before it answers:
+   one read at a time per pod, shared by every request that comes while it runs, at most 1 second
+   (below the dashboard Node proxy's 2-second limit for brand files), and the next one no sooner than
+   1 second after it ended. The answer also carries `revision`, a counter of the saves and resets made
+   through the settings API (annotation `dashboard.opendatahub.io/branding-revision`). For 60 seconds
+   after a change a tab does not take a brand with a lower revision, so it does not go back to the
+   old brand when a check reaches a pod that has not loaded the new one yet. After that it takes what
+   the pod says, so a ConfigMap that was recreated (counter back at 0) still reaches open tabs.
+1. A failed check, or an answer from a pod that has not loaded the brand, keeps what the tab shows.
+   The page changes the tab title only while it shows a brand name the page set (alone, or as the
+   prefix or suffix of the title); a title a page set itself is kept, and an old brand name a page
+   puts back is corrected at the next check. Other text that names the product (help texts)
+   changes after a reload.
+1. What a visible tab costs: two requests a minute to core-bff, plus one per focus change at most
+   every 2 seconds; an unchanged brand is a 304 without a body. The brand comes from the pod's
+   memory, so a check reads no ConfigMap. The read API needs a signed-in user; core-bff reuses the
+   user name it got for the same token for up to 60 seconds (it keeps a hash of the token, never the
+   token, and never caches a rejected one), so the API server sees at most one SelfSubjectReview a
+   minute per token, however many tabs use it. Each request still writes an audit line in the
+   core-bff log. The only reads a check can add are the catch-up reads above, after a change.
 
 Signed-in users can read the served brand at `GET /core-bff/api/v1/branding/default`. Any brand other
 than `default` answers 404.

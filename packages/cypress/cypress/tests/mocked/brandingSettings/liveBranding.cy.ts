@@ -13,11 +13,13 @@ const SETTINGS_PATH = '/core-bff/api/v1/branding/default/settings';
 const BRAND_PATH = '/core-bff/api/v1/branding/default';
 const LOGO_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="40"><rect width="240" height="40" fill="#06c"/></svg>';
+// The first 16 hex characters of the SHA-256 of LOGO_SVG: pages check the bytes against ?v=.
+const LOGO_VERSION = '3ea903bae8b20cfb';
 const ACME = {
   appName: 'Acme AI Cloud',
-  logoLight: '/branding/default/logo-light.svg?v=1111aaaa1111aaaa',
-  logoDark: '/branding/default/logo-dark.svg?v=2222bbbb2222bbbb',
-  favicon: '/branding/default/favicon.svg?v=3333cccc3333cccc',
+  logoLight: `/branding/default/logo-light.svg?v=${LOGO_VERSION}`,
+  logoDark: `/branding/default/logo-dark.svg?v=${LOGO_VERSION}`,
+  favicon: `/branding/default/favicon.svg?v=${LOGO_VERSION}`,
 };
 
 /** Brand files as core-bff serves them: the ETag is the hash the URL asks for. */

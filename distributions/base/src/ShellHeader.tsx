@@ -31,6 +31,7 @@ import {
   isMastheadToolbarItemExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
+import { PAGE_BRANDING } from '@odh-dashboard/ui-core/utilities/branding';
 import { useThemeContext } from './ThemeContext';
 import logoLight from './images/red-hat-ai-light.svg';
 import logoDark from './images/red-hat-ai-dark.svg';
@@ -69,7 +70,15 @@ const ShellBrand: React.FC = () => {
     return (
       <MastheadBrand>
         <MastheadLogo component={ShellBrandLink} href={href} data-testid="masthead-logo">
-          <LazyCodeRefComponent key={brandExtensions[0].uid} component={logoComponent} />
+          <LazyCodeRefComponent
+            key={brandExtensions[0].uid}
+            component={logoComponent}
+            // A page stamped with a brand logo shows nothing until the extension has loaded, never
+            // the shell's logo first; any other page shows the shell's logo at once.
+            fallback={
+              PAGE_BRANDING?.logoLight || PAGE_BRANDING?.logoDark ? null : <ShellDefaultLogo />
+            }
+          />
         </MastheadLogo>
       </MastheadBrand>
     );

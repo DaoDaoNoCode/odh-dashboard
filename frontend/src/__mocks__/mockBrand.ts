@@ -7,18 +7,22 @@ export const mockBrand = ({
   page,
   state = page ? 'Live' : 'None',
   version = page ? '2' : '',
+  revision = page ? 1 : 0,
 }: {
   page?: PageBranding;
   state?: BrandState;
   version?: string;
+  revision?: number;
 } = {}): {
   brand: string;
   version: string;
+  revision: number;
   status: { state: BrandState; message?: string };
   page?: PageBranding;
 } => ({
   brand: 'default',
   version,
+  revision,
   status: { state },
   ...(page ? { page } : {}),
 });
