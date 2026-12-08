@@ -148,6 +148,7 @@ spec:
             - --namespace=dashboard-namespace
             - --static-assets-dir=/static/maas-portal
             - --mf-remotes-config=/etc/odh-dashboard/maas-portal-federation-config.json
+            - --branding-ui=portal
             - --port=8443
             - --cert-file=/etc/tls/private/tls.crt
             - --key-file=/etc/tls/private/tls.key
