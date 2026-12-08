@@ -1,5 +1,5 @@
 export { default as Shell } from './Shell';
-export { default as ShellHeader } from './ShellHeader';
+export { default as ShellHeader, ShellDefaultLogo } from './ShellHeader';
 export { default as ShellNav } from './ShellNav';
 export { default as ShellRoutes } from './ShellRoutes';
 export { ThemeProvider, useThemeContext } from './ThemeContext';

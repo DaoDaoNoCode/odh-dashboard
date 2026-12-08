@@ -10,7 +10,8 @@ import {
   PageToggleButton,
 } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { getDisplayProductName } from '@odh-dashboard/ui-core/utilities/branding';
+import { useLiveBranding } from '@odh-dashboard/ui-core/utilities/liveBranding';
 import { getDashboardLogoSrc } from '#~/utilities/brandLogo';
 import { useUser } from '#~/redux/selectors';
 
@@ -31,6 +32,7 @@ const MastheadBranchComponent: React.FC<React.ComponentProps<typeof Link>> = (pr
 const Header: React.FC<Props> = (props) => {
   const { isAllowed } = useUser();
   const { theme } = useThemeContext();
+  const brand = useLiveBranding();
   return (
     <Masthead role="banner" aria-label="page masthead">
       <MastheadMain>
@@ -48,8 +50,9 @@ const Header: React.FC<Props> = (props) => {
           <MastheadLogo component={MastheadBranchComponent}>
             <Brand
               className="odh-dashboard__brand"
-              src={getDashboardLogoSrc(theme)}
-              alt={`${ODH_PRODUCT_NAME}`}
+              data-testid="masthead-brand-logo"
+              src={getDashboardLogoSrc(theme, brand)}
+              alt={getDisplayProductName(brand)}
             />
           </MastheadLogo>
         </MastheadBrand>

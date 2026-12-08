@@ -104,7 +104,7 @@ admin gate). On that page:
 - reverting to defaults requires confirming the action; it writes an empty ConfigMap (it never
   deletes it), and the page says this dashboard is back to the default brand, other dashboard pods
   and the MaaS portal, where installed, switch within about 5 seconds, and pages already open
-  show it after a reload;
+  update by themselves within about 30 seconds;
 - "Last saved on this page by" names the admin of the last save from this page; changes made with
   `oc` do not update it;
 - the status is what the core-bff that answered knows about itself: **This dashboard serves the
@@ -140,7 +140,18 @@ and the brand read route answers 404.
    immutable, other requests are not cached. File responses carry `nosniff` and a sandboxed
    Content-Security-Policy.
 1. The dashboard pod that handled a save serves the new brand at once. Other dashboard pods and the
-   MaaS portal pick it up at their next check, within about 5 seconds. Pages already open show it
+   MaaS portal pick it up at their next check, within about 5 seconds.
+1. Pages already open update by themselves, without a reload: the masthead logo, the tab title and
+   icon, and the About dialog's name and text. While a tab is visible it asks
+   `GET /core-bff/api/v1/branding/default` (the portal: `/maas-portal/core-bff/api/v1/branding/default`)
+   about every 30 seconds, and at once when the tab becomes visible or gets focus; hidden tabs do
+   not ask. The answer carries an ETag, so an unchanged brand costs a 304 without a body. The tab on
+   the Branding page that saved or reset asks at once. A new brand is applied only after its new
+   files have loaded and each file's ETag (its hash) matches the `?v=` of its URL. A pod asked for a
+   `?v=` it does not serve reads the brand once before it answers (at most once a second, for at
+   most 2 seconds), so a tab that learned of a new brand from one pod gets the new file from a pod
+   that has not checked yet. A failed check, or an answer from a pod that has not loaded the brand,
+   keeps what the tab shows. Other text that names the product (page titles, help texts) changes
    after a reload.
 
 Signed-in users can read the served brand at `GET /core-bff/api/v1/branding/default`. Any brand other
@@ -154,8 +165,9 @@ nothing else; no core-bff lists or watches ConfigMaps.
 1. As a dashboard admin, open Settings → Branding. Enter product name and About text, then choose
    files for light logo, dark logo, and tab icon.
 1. Check each thumbnail on its light or dark backing and provoke the wide-logo warning.
-1. Save. The page reports the brand as live within a few seconds; after a reload the masthead, tab,
-   and About dialog show the new brand, and so does the MaaS portal, without any pod restart.
+1. Save. The page reports the brand as live within a few seconds and the masthead, tab, and About
+   dialog show the new brand at once; an open MaaS portal tab changes within about 30 seconds. No
+   pod restart and no reload.
 1. Attempt to save a logo embedding a script: core-bff returns an error and writes no change.
 1. Write an invalid brand with `oc`: the page shows the reason it is not valid and the UIs keep
    the previous brand.

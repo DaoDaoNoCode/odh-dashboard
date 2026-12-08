@@ -12,9 +12,6 @@ import type {
 // Keep in sync with PORTAL_MODEL_ACCESS_PATH in ./portalPaths.ts (value imports are disallowed here).
 const PORTAL_MODEL_ACCESS_PATH = '/maas/model-access';
 
-// Same string as PORTAL_BRAND_LOGO_FLAG in ./bootstrap.tsx, where it is enabled when a brand logo is present.
-const PORTAL_BRAND_LOGO_FLAG = 'portalBrandLogo';
-
 // The landing redirects ('/' and '/maas') are router redirects in ./bootstrap.tsx.
 const extensions: Extension[] = [
   {
@@ -26,11 +23,10 @@ const extensions: Extension[] = [
     },
   } satisfies RouteExtension,
 
-  // Masthead brand (RHAISTRAT-3163 POC). Registers when PORTAL_BRAND_LOGO_FLAG is on; without it the
-  // default shell logo stays visible.
+  // Masthead brand (RHAISTRAT-3163 POC). Always registered: the brand can change while the page is
+  // open, so PortalBrandLogo shows the brand logo when there is one and the shell's own logo otherwise.
   {
     type: 'app.masthead/brand',
-    flags: { required: [PORTAL_BRAND_LOGO_FLAG] },
     properties: {
       logoComponent: () => import('./components/PortalBrandLogo'),
       logoAlt: 'MaaS Portal',

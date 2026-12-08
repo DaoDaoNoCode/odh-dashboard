@@ -68,7 +68,7 @@ export const BRANDING_DARK_LOGO_FALLBACK: Partial<Record<BrandingSlot, BrandingS
 // dashboard pods or the MaaS portal serve.
 export const BRANDING_LIVE_MESSAGE = 'This dashboard serves the stored brand.';
 export const BRANDING_LIVE_DETAIL =
-  'Other dashboard pods and the MaaS portal, where installed, load it within about 5 seconds. Pages that are already open show it after a reload.';
+  'Other dashboard pods and the MaaS portal, where installed, load it within about 5 seconds. Pages that are already open update by themselves within about 30 seconds.';
 export const BRANDING_LOADING_MESSAGE = 'This dashboard has not loaded the stored brand yet.';
 export const BRANDING_LOADING_DETAIL = 'It checks for changes about every 5 seconds.';
 export const BRANDING_INVALID_MESSAGE =
@@ -80,7 +80,7 @@ export const BRANDING_CHECK_STOPPED_MESSAGE =
   'Could not check whether this dashboard serves the stored brand.';
 export const BRANDING_CHECK_STOPPED_DETAIL = 'The page stopped checking after several tries.';
 export const BRANDING_RESET_MESSAGE =
-  'This dashboard is back to the default brand. Other dashboard pods and the MaaS portal, where installed, switch within about 5 seconds. Pages that are already open show it after a reload.';
+  'This dashboard is back to the default brand. Other dashboard pods and the MaaS portal, where installed, switch within about 5 seconds. Pages that are already open update by themselves within about 30 seconds.';
 export const BRANDING_INVALID_HINT =
   'The stored brand settings are not valid. Save a brand, or use Reset to default branding.';
 

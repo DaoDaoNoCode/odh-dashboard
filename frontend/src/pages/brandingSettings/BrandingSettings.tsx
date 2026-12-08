@@ -2,6 +2,7 @@ import * as React from 'react';
 import { EmptyState, EmptyStateBody } from '@patternfly/react-core';
 import { InfoCircleIcon } from '@patternfly/react-icons';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { checkLiveBrandingNow } from '@odh-dashboard/ui-core/utilities/liveBranding';
 import { accessAllowedRouteHoC } from '#~/concepts/userSSAR/accessAllowedRouteHoC';
 import useBrandingSettings from './hooks/useBrandingSettings';
 import BrandingSettingsForm from './BrandingSettingsForm';
@@ -25,6 +26,16 @@ const BrandingSettings: React.FC = () => {
   const [formKey, setFormKey] = React.useState(0);
   // Set after a reset; the notice shows while no brand is stored. The page tracks no restart here.
   const [wasReset, setWasReset] = React.useState(false);
+
+  // This tab shows a saved or reset brand at once, and one changed elsewhere as soon as this page
+  // sees that this dashboard serves it, instead of waiting for the next periodic check.
+  const resourceVersion = settings?.resourceVersion;
+  const state = settings?.status.state;
+  React.useEffect(() => {
+    if (state === 'Live' || state === 'None') {
+      checkLiveBrandingNow();
+    }
+  }, [resourceVersion, state]);
 
   const onReload = React.useCallback(() => {
     refresh().then(() => setFormKey((c) => c + 1));

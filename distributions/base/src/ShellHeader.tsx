@@ -52,9 +52,17 @@ const ThemeAutoIcon = (
   </svg>
 );
 
+/** The shell's own masthead logo, for a brand extension that has no logo to show. */
+export const ShellDefaultLogo: React.FC = () => {
+  const { theme } = useThemeContext();
+  const logo = theme === 'dark' ? logoDark : logoLight;
+  return (
+    <Brand src={`data:image/svg+xml,${encodeURIComponent(logo)}`} alt="Red Hat AI (placeholder)" />
+  );
+};
+
 const ShellBrand: React.FC = () => {
   const brandExtensions = useExtensions(isMastheadBrandExtension);
-  const { theme } = useThemeContext();
 
   if (brandExtensions.length > 0) {
     const { logoComponent, href = '/' } = brandExtensions[0].properties;
@@ -67,15 +75,10 @@ const ShellBrand: React.FC = () => {
     );
   }
 
-  const logo = theme === 'dark' ? logoDark : logoLight;
-
   return (
     <MastheadBrand>
       <MastheadLogo component={ShellBrandLink} href="/" data-testid="masthead-logo">
-        <Brand
-          src={`data:image/svg+xml,${encodeURIComponent(logo)}`}
-          alt="Red Hat AI (placeholder)"
-        />
+        <ShellDefaultLogo />
       </MastheadLogo>
     </MastheadBrand>
   );

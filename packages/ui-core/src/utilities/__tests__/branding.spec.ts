@@ -4,6 +4,7 @@ import {
   getBrandLogo,
   getDisplayProductName,
   readPageBranding,
+  toPageBranding,
 } from '../branding';
 
 const docWith = (text: string | null): Document => {
@@ -48,7 +49,20 @@ describe('readPageBranding', () => {
     ).toEqual({
       appName: 'Acme Model Portal',
       logoLight: '/branding/abc/logo-light.svg',
+      favicon: '/branding/abc/favicon.svg',
     });
+  });
+});
+
+describe('toPageBranding', () => {
+  it('reads the page object of the brand read API answer', () => {
+    expect(toPageBranding({ appName: 'Acme', favicon: '/f.svg', other: 1 })).toEqual({
+      appName: 'Acme',
+      favicon: '/f.svg',
+    });
+    expect(toPageBranding({ appName: ' ' })).toBeUndefined();
+    expect(toPageBranding(null)).toBeUndefined();
+    expect(toPageBranding(['Acme'])).toBeUndefined();
   });
 });
 

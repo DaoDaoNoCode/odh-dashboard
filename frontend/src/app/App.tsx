@@ -15,6 +15,8 @@ import {
 } from '@patternfly/react-core';
 import { DashboardConfigContext } from '@odh-dashboard/plugin-core';
 import { NotificationWatcherContextProvider } from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
+import { useLiveBrandingUpdates } from '@odh-dashboard/ui-core/utilities/liveBranding';
+import { DASHBOARD_BRAND_API_URL } from '#~/utilities/brandLogo';
 import ErrorBoundary from '#~/components/error/ErrorBoundary';
 import ToastNotifications from '#~/components/ToastNotifications';
 import { useWatchBuildStatus } from '#~/utilities/useWatchBuildStatus';
@@ -53,6 +55,8 @@ import './App.scss';
 const App: React.FC = () => {
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const { username, userError, isAllowed } = useUser();
+  // Open pages pick up a changed brand without a reload (RHAISTRAT-3163 POC).
+  useLiveBrandingUpdates(DASHBOARD_BRAND_API_URL);
 
   // TODO: TECH DEBT - Remove this once midstream uses mod-arch-core NotificationContext
   // Listen for notifications from federated modules via CustomEvent bridge

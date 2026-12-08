@@ -15,14 +15,40 @@ export type PageBranding = {
   aboutText?: string;
   logoLight?: string;
   logoDark?: string;
+  /** Tab icon URL; open pages set it on the favicon link when the brand changes. */
+  favicon?: string;
 };
 
 export const BRANDING_ELEMENT_ID = 'branding-json';
 
-const BRANDING_KEYS: (keyof PageBranding)[] = ['appName', 'aboutText', 'logoLight', 'logoDark'];
+const BRANDING_KEYS: (keyof PageBranding)[] = [
+  'appName',
+  'aboutText',
+  'logoLight',
+  'logoDark',
+  'favicon',
+];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Keeps the known string fields of a branding object (the stamped JSON, or `page` in the brand read
+ * API answer); undefined when none is set.
+ */
+export const toPageBranding = (value: unknown): PageBranding | undefined => {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const brand: PageBranding = {};
+  BRANDING_KEYS.forEach((key) => {
+    const field = value[key];
+    if (typeof field === 'string' && field.trim()) {
+      brand[key] = field;
+    }
+  });
+  return Object.keys(brand).length > 0 ? brand : undefined;
+};
 
 /** Reads branding from the embedded JSON script tag; yields undefined when the element is absent or JSON parsing fails. */
 export const readPageBranding = (
@@ -34,18 +60,7 @@ export const readPageBranding = (
     return undefined;
   }
   try {
-    const parsed: unknown = JSON.parse(text);
-    if (!isRecord(parsed)) {
-      return undefined;
-    }
-    const brand: PageBranding = {};
-    BRANDING_KEYS.forEach((key) => {
-      const value = parsed[key];
-      if (typeof value === 'string' && value.trim()) {
-        brand[key] = value;
-      }
-    });
-    return Object.keys(brand).length > 0 ? brand : undefined;
+    return toPageBranding(JSON.parse(text));
   } catch {
     return undefined;
   }
