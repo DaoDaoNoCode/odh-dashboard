@@ -29,6 +29,12 @@ const (
 	// brandReadTimeout caps one read (a poll, or the read a settings request makes) so a hanging API
 	// server cannot hold up the poller, a page request or shutdown.
 	brandReadTimeout = 10 * time.Second
+	// assetRefreshTimeout caps the read an asset request makes when it asks for a file version this
+	// core-bff does not serve yet (see refreshForAsset).
+	assetRefreshTimeout = 2 * time.Second
+	// assetRefreshGap is the least time between two such reads, so requests for unknown versions
+	// cannot turn into a stream of reads against the API server.
+	assetRefreshGap = time.Second
 )
 
 // brandView captures one frozen snapshot from the loader. Consumers load it once via atomic.Pointer, which
@@ -71,6 +77,10 @@ type brandLoader struct {
 	// readFailing is true from the first failed read until a read works again, so a lasting failure
 	// is logged once instead of on every poll.
 	readFailing atomic.Bool
+
+	// assetMu serialises refreshForAsset; lastAssetRefresh is when its last read started.
+	assetMu          sync.Mutex
+	lastAssetRefresh time.Time
 }
 
 func newBrandLoader(key string, ui branding.UI, store repositories.BrandingSettingsStore, page []byte, logger *slog.Logger) *brandLoader {
@@ -109,6 +119,24 @@ func (l *brandLoader) refresh(ctx context.Context) error {
 	l.readWorked()
 	l.applyIfCurrent(start.gen, stored)
 	return nil
+}
+
+// refreshForAsset runs one bounded read for a request that asked for a file version this core-bff
+// does not serve. Replicas poll on their own, so an open page can learn a new brand from one
+// replica and then ask another, which has not polled yet, for the new file. Reading now lets that
+// replica serve the new bytes instead of the old ones under the new URL. At most one such read
+// starts per assetRefreshGap; requests that arrive while it runs wait for it (bounded by
+// assetRefreshTimeout) and then use what it loaded.
+func (l *brandLoader) refreshForAsset(ctx context.Context) {
+	l.assetMu.Lock()
+	defer l.assetMu.Unlock()
+	if !l.lastAssetRefresh.IsZero() && time.Since(l.lastAssetRefresh) < assetRefreshGap {
+		return
+	}
+	l.lastAssetRefresh = time.Now()
+	ctx, cancel := context.WithTimeout(ctx, assetRefreshTimeout)
+	defer cancel()
+	_ = l.refresh(ctx)
 }
 
 // applySaved serves what a save or reset just wrote, so the replica that wrote it shows the change

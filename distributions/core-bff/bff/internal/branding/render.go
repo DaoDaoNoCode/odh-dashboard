@@ -25,7 +25,22 @@ type PageBranding struct {
 var (
 	titlePattern   = regexp.MustCompile(`(?is)<title>.*?</title>`)
 	faviconPattern = regexp.MustCompile(`(?i)<link\b[^>]*\brel=["']?(?:shortcut )?icon["']?[^>]*>`)
+	hrefPattern    = regexp.MustCompile(`(?i)\bhref=("[^"]*"|'[^']*'|[^\s>]+)`)
 )
+
+// DefaultIconAttr names the attribute on the brand's favicon link that keeps the href of the link
+// it replaced, so an open page can put the build's own favicon back when the brand loses its
+// favicon without a reload.
+const DefaultIconAttr = "data-default-href"
+
+// iconHref is the href of a favicon link tag, unescaped; "" when it has none.
+func iconHref(tag string) string {
+	m := hrefPattern.FindStringSubmatch(tag)
+	if m == nil {
+		return ""
+	}
+	return html.UnescapeString(strings.Trim(m[1], `"'`))
+}
 
 // PortalPublicPath is where the MaaS portal is mounted: its build's publicPath, and the prefix its
 // HTTPRoute strips before requests reach the portal's core-bff.
@@ -92,7 +107,11 @@ func RenderIndex(page []byte, b *Brand, ui UI) ([]byte, error) {
 
 	if b.Favicon != nil {
 		iconTag := `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Key, b.Favicon)) + `">`
-		if faviconPattern.MatchString(out) {
+		if old := faviconPattern.FindString(out); old != "" {
+			if href := iconHref(old); href != "" {
+				iconTag = `<link rel="icon" href="` + html.EscapeString(AssetURL(publicPath, b.Key, b.Favicon)) +
+					`" ` + DefaultIconAttr + `="` + html.EscapeString(href) + `">`
+			}
 			out = faviconPattern.ReplaceAllLiteralString(out, iconTag)
 		} else {
 			out = strings.Replace(out, titleTag, titleTag+iconTag, 1)

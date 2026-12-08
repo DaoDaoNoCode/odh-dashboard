@@ -3,6 +3,9 @@ package api
 // RHAISTRAT-3163 POC: inject branding into HTML responses and add HTTP handlers for brand assets.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -83,10 +86,15 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/"+branding.URLPathSegment+"/")
 	brandName, name, ok := strings.Cut(rest, "/")
+	want := r.URL.Query().Get("v")
 	var asset *branding.Asset
 	if l := app.brandLoaderFor(brandName); ok && l != nil {
-		if b := l.current().brand; b != nil {
-			asset = b.FindByName(name)
+		asset = currentAsset(l, name)
+		// A version this replica does not serve may be one another replica already serves: read
+		// the brand once (bounded, rate-limited) before answering with what is served here.
+		if want != "" && (asset == nil || asset.Hash != want) {
+			l.refreshForAsset(r.Context())
+			asset = currentAsset(l, name)
 		}
 	}
 	if asset == nil {
@@ -95,9 +103,11 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", asset.ContentType)
 	w.Header().Set("X-Content-Type-Options", constants.XContentTypeOptionsNoSniff)
-	// The URL in the page carries the file's hash as ?v=, so that URL may be cached for good.
-	// Any other request gets the file served now and must not cache it.
-	if r.URL.Query().Get("v") == asset.Hash {
+	// The ETag names the version of the bytes sent, so a page can tell whether it got the file it
+	// asked for. The URL in the page carries the file's hash as ?v=, so that URL may be cached for
+	// good. Any other request gets the file served now and must not cache it.
+	w.Header().Set("ETag", `"`+asset.Hash+`"`)
+	if want == asset.Hash {
 		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlImmutable)
 	} else {
 		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
@@ -109,6 +119,14 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write(asset.Data) //nolint:gosec // G705: files that passed CheckFile on load; we send an allow-listed MIME, nosniff, and sandbox CSP on the response.
+}
+
+// currentAsset is the file name of the brand l serves now; nil when it serves no such file.
+func currentAsset(l *brandLoader, name string) *branding.Asset {
+	if b := l.current().brand; b != nil {
+		return b.FindByName(name)
+	}
+	return nil
 }
 
 // fromLoopback reports whether the TCP client is this Pod (or localhost in local development).
@@ -137,8 +155,33 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 		p := v.brand.PageData(branding.PublicPathFor(l.ui))
 		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
 	}
-	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
-	if err := app.WriteJSON(w, http.StatusOK, out, nil); err != nil {
+	body, err := json.Marshal(out)
+	if err != nil {
 		app.serverErrorResponse(w, r, err)
+		return
 	}
+	// Open pages ask about every 30 seconds; an unchanged answer costs them a 304 without a body.
+	sum := sha256.Sum256(body)
+	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
+	w.Header().Set("ETag", etag)
+	if etagMatches(r.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(body, '\n'))
+}
+
+// etagMatches reports whether an If-None-Match header names etag (weak comparison, as RFC 9110
+// asks for If-None-Match), or is "*".
+func etagMatches(ifNoneMatch, etag string) bool {
+	for _, candidate := range strings.Split(ifNoneMatch, ",") {
+		candidate = strings.TrimPrefix(strings.TrimSpace(candidate), "W/")
+		if candidate == "*" || candidate == etag {
+			return true
+		}
+	}
+	return false
 }

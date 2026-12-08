@@ -64,8 +64,9 @@ func TestRenderIndexPortal(t *testing.T) {
 	page := string(out)
 
 	assert.Contains(t, page, "<title>Acme Model Portal</title>")
-	assert.NotContains(t, page, "red-hat-ai-favicon.svg")
-	assert.Contains(t, page, `<link rel="icon" href="/maas-portal/branding/default/favicon.svg?v=`+b.Favicon.Hash+`">`)
+	assert.NotContains(t, page, ` href="/maas-portal/red-hat-ai-favicon.svg"`)
+	assert.Contains(t, page, `<link rel="icon" href="/maas-portal/branding/default/favicon.svg?v=`+b.Favicon.Hash+
+		`" data-default-href="/maas-portal/red-hat-ai-favicon.svg">`, "the replaced link's href is kept for open pages")
 	assert.Contains(t, page, `<script defer src="/maas-portal/main.js"></script>`, "the bundle tags are kept")
 	assert.Less(t, strings.Index(page, "branding-json"), strings.Index(page, "main.js"), "the JSON comes before the bundle")
 
@@ -115,9 +116,10 @@ func TestRenderIndexBuiltPages(t *testing.T) {
 			out, err := RenderIndex(built, b, tc.ui)
 			require.NoError(t, err)
 			page := string(out)
-			assert.NotContains(t, page, tc.stockFavicon)
+			assert.NotContains(t, page, ` href="`+tc.publicPath+tc.stockFavicon+`"`)
 			assert.Equal(t, 1, strings.Count(page, `rel="icon"`), "one favicon link")
-			assert.Contains(t, page, `<link rel="icon" href="`+tc.publicPath+`branding/default/favicon.svg?v=`+b.Favicon.Hash+`">`)
+			assert.Contains(t, page, `<link rel="icon" href="`+tc.publicPath+`branding/default/favicon.svg?v=`+b.Favicon.Hash+
+				`" data-default-href="`+tc.publicPath+tc.stockFavicon+`">`)
 			assert.Equal(t, tc.publicPath+"branding/default/logo-light.svg?v="+b.LogoLight.Hash, pageData(t, page)["logoLight"])
 			assert.Equal(t, 1, strings.Count(page, "<title>"), "one title")
 		})
@@ -169,6 +171,7 @@ func TestRenderIndexWithoutFaviconLinkOrTitle(t *testing.T) {
 	page := string(out)
 	assert.Contains(t, page, "<title>Acme AI Cloud</title>")
 	assert.Contains(t, page, `<link rel="icon" href="/branding/default/favicon.svg?v=`)
+	assert.NotContains(t, page, "data-default-href", "no link was replaced, so there is no default to keep")
 	assert.Contains(t, page, `id="branding-json"`)
 }
 
@@ -178,8 +181,9 @@ func TestRenderIndexHrefBeforeRel(t *testing.T) {
 	page := `<html><head><title>MaaS Portal</title><link href="/maas-portal/red-hat-ai-favicon.svg" rel="icon"></head></html>`
 	out, err := RenderIndex([]byte(page), b, UIPortal)
 	require.NoError(t, err)
-	assert.NotContains(t, string(out), "red-hat-ai-favicon.svg")
+	assert.NotContains(t, string(out), ` href="/maas-portal/red-hat-ai-favicon.svg"`)
 	assert.Contains(t, string(out), `href="/maas-portal/branding/default/favicon.svg?v=`+b.Favicon.Hash+`"`)
+	assert.Contains(t, string(out), `data-default-href="/maas-portal/red-hat-ai-favicon.svg"`)
 }
 
 func TestRenderIndexNameOnly(t *testing.T) {

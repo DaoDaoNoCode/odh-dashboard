@@ -135,6 +135,29 @@ describe('Core BFF Branding Settings - OpenShift Platform', () => {
     expectSuccess(await restrictedClient.get(BRAND_PATH));
   });
 
+  it('should answer an unchanged brand with 304 for its ETag', async () => {
+    // Open pages ask about every 30 seconds with the ETag of the brand they show.
+    const { response } = expectSuccess(await apiClient.get(BRAND_PATH));
+    const { etag } = response.headers;
+    expect(etag).toMatch(/^"[0-9a-f]{32}"$/);
+    const unchanged = expectError(
+      await apiClient.get(BRAND_PATH, { headers: { 'If-None-Match': etag } }),
+      304,
+    );
+    expect(unchanged.headers?.etag).toBe(etag);
+    expectSuccess(await apiClient.get(BRAND_PATH, { headers: { 'If-None-Match': '"other"' } }));
+  });
+
+  it('should name the version of a brand file in its ETag', async () => {
+    const brand = expectSuccess(await apiClient.get(BRAND_PATH)).response.data as BrandBody;
+    const url = brand.page?.logoLight ?? '';
+    const version = new URL(url, 'http://localhost').searchParams.get('v') ?? '';
+    expect(version).toMatch(/^[0-9a-f]{16}$/);
+    const { response } = expectSuccess(await apiClient.get(url));
+    expect(response.headers.etag).toBe(`"${version}"`);
+    expect(response.headers['cache-control']).toContain('immutable');
+  });
+
   it('should serve a stored file with safe headers', async () => {
     const { response } = expectSuccess(await apiClient.get(`${PATH}/files/logoLight`));
     expect(response.headers['content-type']).toBe('image/svg+xml');

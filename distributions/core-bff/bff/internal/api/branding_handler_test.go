@@ -104,7 +104,9 @@ func newPageBrandingApp(t *testing.T, branded bool) *App {
 	app := &App{logger: quietLogger()}
 	app.brands = newBrandLoader(branding.DefaultBrand, branding.UIDashboard, store, nil, app.logger)
 	if branded {
-		app.brands.applyNow(sampleStored(t, "7"))
+		stored := sampleStored(t, "7")
+		store.set(stored)
+		app.brands.applyNow(stored)
 		require.NotNil(t, app.brands.current().brand)
 	}
 	return app
@@ -203,7 +205,7 @@ func TestPageBrandingAppliesBrand(t *testing.T) {
 	assert.Contains(t, body, "<title>Acme AI Cloud</title>")
 	assert.Contains(t, body, `id="`+branding.PageElementID+`"`)
 	assert.Contains(t, body, `href="/branding/default/favicon.svg?v=`)
-	assert.NotContains(t, body, "rhoai-favicon.svg")
+	assert.NotContains(t, body, ` href="/rhoai-favicon.svg"`)
 	assert.Equal(t, "text/plain; charset=utf-8", rr.Header().Get("Content-Type"))
 	assert.Equal(t, "nosniff", rr.Header().Get("X-Content-Type-Options"))
 	assert.Contains(t, rr.Header().Get("Content-Security-Policy"), "sandbox")

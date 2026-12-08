@@ -963,17 +963,30 @@ paths:
         Delivers what core-bff currently serves for the brand: the values injected into
         index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
         is stored, or loading has not completed, page is omitted and the UI retains built-in
-        styling.
+        styling. Open pages call this about every 30 seconds while visible to pick up a changed
+        brand without a reload, so the answer carries an ETag (a hash of the body) and a request
+        whose If-None-Match holds that ETag gets 304 with no body.
+      parameters:
+        - $ref: '#/components/parameters/BrandIfNoneMatch'
       responses:
         '200':
           description: Active brand payload for this UI and its load status.
           headers:
             X-Request-ID:
               $ref: '#/components/headers/RequestID'
+            ETag:
+              $ref: '#/components/headers/BrandETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Brand'
+        '304':
+          description: The brand and its load status are unchanged since the ETag in If-None-Match.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+            ETag:
+              $ref: '#/components/headers/BrandETag'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -2969,6 +2982,16 @@ components:
       schema:
         type: string
         example: '123456'
+    BrandIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: >-
+        ETag from an earlier GET of the brand. When it matches the current answer, the response
+        is 304 with no body.
+      schema:
+        type: string
+        example: '"5f1c2a9e0b7d4c3a8e6f1b2d9c0a7e4f"'
     BrandName:
       name: brand
       in: path
@@ -2982,6 +3005,13 @@ components:
         example: default
 
   headers:
+    BrandETag:
+      description: >-
+        Strong ETag of the brand answer: a hash of the JSON body, so it changes whenever the
+        brand or its load status changes.
+      schema:
+        type: string
+        example: '"5f1c2a9e0b7d4c3a8e6f1b2d9c0a7e4f"'
     RequestID:
       description: Fresh BFF UUIDv4; incoming identifiers are replaced.
       schema:
