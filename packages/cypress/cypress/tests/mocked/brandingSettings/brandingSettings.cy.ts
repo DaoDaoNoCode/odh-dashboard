@@ -68,7 +68,10 @@ describe('Branding settings', () => {
       .findLiveStatus()
       .should('contain.text', 'This dashboard serves the stored brand.')
       .and('contain.text', 'Other dashboard pods and the MaaS portal, where installed, load it')
-      .and('contain.text', 'Pages that are already open show it after a reload.');
+      .and(
+        'contain.text',
+        'Pages that are already open update by themselves within about 30 seconds.',
+      );
     brandingSettings
       .findChangedInfo()
       .should('contain.text', 'Last saved on this page by admin-user');
