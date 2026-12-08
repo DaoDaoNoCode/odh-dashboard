@@ -153,50 +153,11 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		return "", err
 	}
 
-	tenantsURL, err := url.JoinPath(internalURL, "v1", "tenants")
-	if err != nil {
-		return "", fmt.Errorf("build tenants discovery URL: %w", err)
-	}
-
-	transport := &http.Transport{
-		TLSClientConfig: &tls.Config{
-			RootCAs:            rootCAs,
-			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			MinVersion:         tls.VersionTLS12,
-		},
-	}
-	client := &http.Client{
-		Timeout:   10 * time.Second,
-		Transport: transport,
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tenantsURL, nil)
-	if err != nil {
-		return "", fmt.Errorf("create tenants discovery request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+bearerToken)
-	req.Header.Set("Accept", "application/json")
-
 	logger.Info("Discovering MaaS API URL via /v1/tenants", "internalURL", internalURL)
 
-	resp, err := client.Do(req)
+	tenantsResp, err := fetchMaasApiTenants(ctx, cfg, rootCAs, internalURL, bearerToken)
 	if err != nil {
-		return "", fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", tenantsURL, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("read maas-api /v1/tenants response: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("maas-api GET /v1/tenants returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var tenantsResp models.TenantsResponse
-	if err := json.Unmarshal(body, &tenantsResp); err != nil {
-		return "", fmt.Errorf("parse maas-api /v1/tenants response: %w", err)
+		return "", err
 	}
 
 	tenant, maasApiURL, err := MaasApiURLFromTenantsResponse(tenantsResp)
@@ -210,6 +171,56 @@ func discoverMaasApiURLWithToken(ctx context.Context, cfg config.EnvConfig, logg
 		"url", maasApiURL)
 
 	return maasApiURL, nil
+}
+
+// fetchMaasApiTenants issues GET <internalURL>/v1/tenants, authenticating with the supplied bearer token.
+func fetchMaasApiTenants(ctx context.Context, cfg config.EnvConfig, rootCAs *x509.CertPool, internalURL, bearerToken string) (models.TenantsResponse, error) {
+	tenantsURL, err := url.JoinPath(internalURL, "v1", "tenants")
+	if err != nil {
+		return models.TenantsResponse{}, fmt.Errorf("build tenants discovery URL: %w", err)
+	}
+
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{
+			RootCAs:            rootCAs,
+			InsecureSkipVerify: cfg.InsecureSkipVerify,
+			MinVersion:         tls.VersionTLS12,
+		},
+	}
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: transport,
+	}
+	// This function constructs a fresh transport per invocation; tear down idle connections on exit.
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tenantsURL, nil)
+	if err != nil {
+		return models.TenantsResponse{}, fmt.Errorf("create tenants discovery request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+bearerToken)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return models.TenantsResponse{}, fmt.Errorf("call maas-api GET /v1/tenants at %s: %w", tenantsURL, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return models.TenantsResponse{}, fmt.Errorf("read maas-api /v1/tenants response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return models.TenantsResponse{}, fmt.Errorf("maas-api GET /v1/tenants returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var tenantsResp models.TenantsResponse
+	if err := json.Unmarshal(body, &tenantsResp); err != nil {
+		return models.TenantsResponse{}, fmt.Errorf("parse maas-api /v1/tenants response: %w", err)
+	}
+	return tenantsResp, nil
 }
 
 // MaasApiURLFromTenantsResponse finds the maas-default-gateway tenant and builds the passthrough MaaS API base URL.

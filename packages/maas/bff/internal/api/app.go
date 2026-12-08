@@ -73,6 +73,9 @@ type App struct {
 	maasApiURL *helper.MaasApiURLHolder
 	// discoveryCancel stops the background maas-api discovery retry loop.
 	discoveryCancel context.CancelFunc
+	// tenantMaasApi resolves the maas-api URL of a non-default tenant named by
+	// helper.PortalTenantHeader (prototype).
+	tenantMaasApi *helper.TenantMaasApiResolver
 }
 
 func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
@@ -208,6 +211,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 		maasFakeServer:          maasFakeServer,
 		rootCAs:                 rootCAs,
 		maasApiURL:              maasApiURL,
+		tenantMaasApi:           helper.NewTenantMaasApiResolver(cfg, logger, rootCAs, nil),
 	}
 
 	if startDiscoveryRetry {

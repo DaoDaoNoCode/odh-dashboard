@@ -28,7 +28,12 @@ func handlerWithApp(app *App, handle AppHandler) httprouter.Handle {
 // Returns 503 while discovery is still in progress or maas-api is absent.
 func handlerWithMaasApi(app *App, handle AppHandler) httprouter.Handle {
 	return func(w http.ResponseWriter, r *http.Request, p httprouter.Params) {
-		if !app.requireMaasApiReady(w, r) {
+		r, tenantURL, ok := app.attachPortalTenantMaasApi(w, r)
+		if !ok {
+			return
+		}
+		// When the tenant is not the default, maas-api URL is already on the request context.
+		if tenantURL == "" && !app.requireMaasApiReady(w, r) {
 			return
 		}
 		handle(app, w, r, p)

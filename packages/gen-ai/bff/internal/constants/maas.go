@@ -27,4 +27,11 @@ const (
 	// resolution. It is intentionally inference-specific: embeddings may use a
 	// different source and do not use the passthrough inference provider.
 	InferenceModelSourceTypeHeader = "X-Inference-Model-Source-Type"
+
+	// PortalTenantHeader names the tenant whose maas-api maas-ui should use. It is
+	// forwarded unchanged on calls to the MaaS BFF.
+	//
+	// PROTOTYPE: this header is a prototype choice for a cluster test. How a tenant
+	// reaches this backend is not decided; do not build on this header.
+	PortalTenantHeader = "x-maas-tenant"
 )
