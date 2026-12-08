@@ -3,6 +3,7 @@ import { Card, CardBody, PageSection, Content, ContentVariants } from '@patternf
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useBrowserStorage } from '@odh-dashboard/ui-core/utilities';
 import { CollapsibleSection } from '@odh-dashboard/ui-core';
+import { ODH_PRODUCT_NAME } from '#~/utilities/const';
 import { ProjectObjectType, SectionType, sectionTypeBorderColor } from '#~/concepts/design/utils';
 import DividedGallery from '#~/concepts/design/DividedGallery';
 import { useUser } from '#~/redux/selectors';
@@ -124,8 +125,8 @@ export const useEnableTeamSection = (): React.ReactNode => {
           <Content>
             <Content component="small">
               If you plan to restrict access to your instance by defining specialized user groups,
-              you must grant users permission access by adding user accounts to the Red Hat
-              OpenShift AI user groups, administrator groups, or both.
+              you must grant users permission access by adding user accounts to the{' '}
+              {ODH_PRODUCT_NAME} user groups, administrator groups, or both.
             </Content>
           </Content>
         }
