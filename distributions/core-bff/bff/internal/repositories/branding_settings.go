@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,6 +31,10 @@ const (
 	// Annotation keys core-bff applies to the brand ConfigMap.
 	BrandingChangedByAnnotation = "dashboard.opendatahub.io/branding-changed-by"
 	BrandingChangedAtAnnotation = "dashboard.opendatahub.io/branding-changed-at"
+	// BrandingRevisionAnnotation counts the saves and resets made through the settings API. Writes
+	// use optimistic locking, so every write gets a higher number than the one it replaced. Pages
+	// compare it to tell a newer brand from an older one; resourceVersions cannot be compared.
+	BrandingRevisionAnnotation = "dashboard.opendatahub.io/branding-revision"
 	// With BrandingManagedExternallyAnnotation set to "true", an external system (GitOps) controls
 	// the brand and core-bff will not apply writes.
 	BrandingManagedExternallyAnnotation = "dashboard.opendatahub.io/branding-managed-externally"
@@ -64,10 +69,13 @@ type BrandingContent struct {
 // branding.ParseStored; BrandingContent projects the same payload into typed fields.
 type StoredBranding struct {
 	BrandingContent
-	Data              map[string]string
-	BinaryData        map[string][]byte
-	ChangedBy         string
-	ChangedAt         string
+	Data       map[string]string
+	BinaryData map[string][]byte
+	ChangedBy  string
+	ChangedAt  string
+	// Revision is BrandingRevisionAnnotation: 0 when the brand was never written through the
+	// settings API (or the annotation was removed).
+	Revision          int64
 	ManagedExternally bool
 	ResourceVersion   string
 	// WriteIdentity is the user name the API server reports, through a SelfSubjectReview, for the
@@ -295,6 +303,16 @@ func (s *ConfigMapBrandingSettingsStore) stamp(cm *corev1.ConfigMap, changedBy s
 	}
 	cm.Annotations[BrandingChangedByAnnotation] = changedBy
 	cm.Annotations[BrandingChangedAtAnnotation] = s.now().UTC().Format(time.RFC3339)
+	cm.Annotations[BrandingRevisionAnnotation] = strconv.FormatInt(revisionOf(cm)+1, 10)
+}
+
+// revisionOf reads BrandingRevisionAnnotation; 0 when it is missing or not a positive number.
+func revisionOf(cm *corev1.ConfigMap) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(cm.Annotations[BrandingRevisionAnnotation]), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 func storedBranding(cm *corev1.ConfigMap) *StoredBranding {
@@ -309,6 +327,7 @@ func storedBranding(cm *corev1.ConfigMap) *StoredBranding {
 		BinaryData:        cm.BinaryData,
 		ChangedBy:         cm.Annotations[BrandingChangedByAnnotation],
 		ChangedAt:         cm.Annotations[BrandingChangedAtAnnotation],
+		Revision:          revisionOf(cm),
 		ManagedExternally: isBrandingManagedExternally(cm),
 		ResourceVersion:   cm.ResourceVersion,
 	}

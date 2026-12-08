@@ -965,7 +965,9 @@ paths:
         is stored, or loading has not completed, page is omitted and the UI retains built-in
         styling. Open pages call this about every 30 seconds while visible to pick up a changed
         brand without a reload, so the answer carries an ETag (a hash of the body) and a request
-        whose If-None-Match holds that ETag gets 304 with no body.
+        whose If-None-Match holds that ETag gets 304 with no body. The caller must be signed in;
+        core-bff reuses the user name it resolved for the same token for up to 60 seconds, so
+        most of these checks cost no request to the Kubernetes API server.
       parameters:
         - $ref: '#/components/parameters/BrandIfNoneMatch'
       responses:
@@ -1005,7 +1007,8 @@ paths:
       denies the caller, the response is 403 with the message "your account is not allowed to
       change the brand settings". After a successful save, the handling core-bff sees the
       brand immediately; other dashboard and portal core-bff instances pick it up within
-      roughly 5 seconds; already-open pages need a refresh. These paths are exposed on
+      roughly 5 seconds; already-open pages update by themselves within about 30 seconds,
+      without a reload (see GET /api/v1/branding/{brand}). These paths are exposed on
       OpenShift only when core-bff has --enable-branding-admin-api
       (ENABLE_BRANDING_ADMIN_API=true); otherwise they return 404. Every method requires admin:
       non-admin callers receive 403. A ConfigMap marked
@@ -2801,7 +2804,7 @@ components:
     Brand:
       type: object
       description: The brand one core-bff serves now, as GET /api/v1/branding/{brand} returns it.
-      required: [brand, version, status]
+      required: [brand, version, revision, status]
       properties:
         brand:
           type: string
@@ -2813,6 +2816,16 @@ components:
             empty this is the empty ConfigMap's resourceVersion, while the default look is
             served; it is empty only when no ConfigMap has been read.
           example: '123456'
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            Counts the saves and resets made through the settings API (annotation
+            dashboard.opendatahub.io/branding-revision on the ConfigMap); 0 when none was. Every
+            replica serving the same stored brand reports the same number, so a page can tell a
+            newer brand from an older one, which resourceVersions do not allow.
+          example: 4
         status:
           $ref: '#/components/schemas/BrandingStatus'
         page:
@@ -2988,7 +3001,9 @@ components:
       required: false
       description: >-
         ETag from an earlier GET of the brand. When it matches the current answer, the response
-        is 304 with no body.
+        is 304 with no body. When it does not, this core-bff may serve an older brand than the
+        caller has seen (another replica loaded the new one first), so it first reads the stored
+        brand once, bounded to about 1 second and shared with other requests, then answers.
       schema:
         type: string
         example: '"5f1c2a9e0b7d4c3a8e6f1b2d9c0a7e4f"'

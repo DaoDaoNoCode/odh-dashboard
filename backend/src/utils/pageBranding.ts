@@ -20,6 +20,10 @@ const PAGE_BRANDING_PATH = '/page-branding';
 /** URL prefix for content-hashed brand files originating at core-bff. */
 export const BRANDING_ASSET_PREFIX = '/branding';
 export const PAGE_BRANDING_TIMEOUT_MS = 1000;
+/**
+ * A brand file request may wait for core-bff's catch-up read of the brand (catchUpTimeout, 1 s, in
+ * distributions/core-bff/bff/internal/api/branding_live.go); keep this clearly above that.
+ */
 export const BRANDING_ASSET_TIMEOUT_MS = 2000;
 const POD_LOCAL_HOST = '127.0.0.1';
 const MAX_PAGE_CHARS = 4 * 1024 * 1024;

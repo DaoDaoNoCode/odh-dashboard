@@ -81,6 +81,7 @@ func (app *App) pageBrandingHandler(w http.ResponseWriter, r *http.Request) {
 func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
+		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -90,14 +91,15 @@ func (app *App) brandingAssetHandler(w http.ResponseWriter, r *http.Request) {
 	var asset *branding.Asset
 	if l := app.brandLoaderFor(brandName); ok && l != nil {
 		asset = currentAsset(l, name)
-		// A version this replica does not serve may be one another replica already serves: read
-		// the brand once (bounded, rate-limited) before answering with what is served here.
+		// A version this replica does not serve may be one another replica already serves: catch
+		// up (one bounded read at a time) before answering with what is served here.
 		if want != "" && (asset == nil || asset.Hash != want) {
-			l.refreshForAsset(r.Context())
+			l.catchUp(r.Context())
 			asset = currentAsset(l, name)
 		}
 	}
 	if asset == nil {
+		w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
 		http.NotFound(w, r)
 		return
 	}
@@ -148,21 +150,22 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 		app.notFoundResponse(w, r)
 		return
 	}
-	v := l.current()
-	out := models.Brand{Brand: name, Version: v.version, Status: viewStatus(v)}
-	if v.brand != nil {
-		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
-		p := v.brand.PageData(branding.PublicPathFor(l.ui))
-		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
-	}
-	body, err := json.Marshal(out)
+	body, etag, err := brandAnswer(name, l)
 	if err != nil {
 		app.serverErrorResponse(w, r, err)
 		return
 	}
+	// A page that names another answer has seen a brand this replica does not serve, maybe a newer
+	// one another replica loaded first. Catch up before answering, so the page is not sent back to
+	// the brand it replaced.
+	if inm := r.Header.Get("If-None-Match"); inm != "" && !etagMatches(inm, etag) {
+		l.catchUp(r.Context())
+		if body, etag, err = brandAnswer(name, l); err != nil {
+			app.serverErrorResponse(w, r, err)
+			return
+		}
+	}
 	// Open pages ask about every 30 seconds; an unchanged answer costs them a 304 without a body.
-	sum := sha256.Sum256(body)
-	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
 	w.Header().Set("ETag", etag)
 	if etagMatches(r.Header.Get("If-None-Match"), etag) {
@@ -172,6 +175,23 @@ func (app *App) GetBrandHandler(w http.ResponseWriter, r *http.Request, ps httpr
 	w.Header().Set(constants.HeaderContentType, constants.ContentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(body, '\n'))
+}
+
+// brandAnswer is the read API answer for the brand l serves now, and its ETag.
+func brandAnswer(name string, l *brandLoader) ([]byte, string, error) {
+	v := l.current()
+	out := models.Brand{Brand: name, Version: v.version, Revision: v.revision, Status: viewStatus(v)}
+	if v.brand != nil {
+		// The same prefix RenderIndex stamps into the page, for the core-bff shell and the Node page alike.
+		p := v.brand.PageData(branding.PublicPathFor(l.ui))
+		out.Page = &models.BrandPage{AppName: p.AppName, AboutText: p.AboutText, LogoLight: p.LogoLight, LogoDark: p.LogoDark, Favicon: p.Favicon}
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(body)
+	return body, `"` + hex.EncodeToString(sum[:16]) + `"`, nil
 }
 
 // etagMatches reports whether an If-None-Match header names etag (weak comparison, as RFC 9110

@@ -198,12 +198,36 @@ func TestBrandingStore_SaveWithMatchingVersion(t *testing.T) {
 	assert.Equal(t, "me", cm.Annotations["keep"], "other annotations are kept")
 	assert.Equal(t, "admin-user", cm.Annotations[BrandingChangedByAnnotation])
 	assert.Equal(t, "2026-12-04T10:30:00Z", cm.Annotations[BrandingChangedAtAnnotation], "RFC 3339 in UTC")
+	assert.Equal(t, "1", cm.Annotations[BrandingRevisionAnnotation], "the first save through the API")
+	assert.Equal(t, int64(1), saved.Revision)
 	assert.Equal(t, branding.DefaultBrand, cm.Labels[branding.BrandLabel], "the operator's marker label is kept")
 
 	writes := configMapWrites(cs)
 	require.Len(t, writes, 1, "one ConfigMap write per save")
 	update := writes[0].(k8stesting.UpdateActionImpl)
 	assert.Equal(t, "odh-dashboard", update.UpdateOptions.FieldManager)
+}
+
+// Every write through the API raises the revision by one from the stored one; a missing or
+// malformed annotation counts as 0.
+func TestBrandingStore_RevisionCountsWrites(t *testing.T) {
+	for _, tc := range []struct{ stored, want string }{
+		{"", "1"}, {"4", "5"}, {"not a number", "1"}, {"-3", "1"},
+	} {
+		annotations := map[string]string{}
+		if tc.stored != "" {
+			annotations[BrandingRevisionAnnotation] = tc.stored
+		}
+		cs := newVersionedClientset(brandConfigMap("7", annotations, nil))
+		saved, err := newTestBrandingStore(t, cs).Save(context.Background(), branding.DefaultBrand,
+			BrandingContent{ProductName: "Acme"}, "admin", "7")
+		require.NoError(t, err, tc.stored)
+		assert.Equal(t, tc.want, storedBrand(t, cs).Annotations[BrandingRevisionAnnotation], tc.stored)
+
+		got, err := newTestBrandingStore(t, cs).Get(context.Background(), branding.DefaultBrand)
+		require.NoError(t, err)
+		assert.Equal(t, saved.Revision, got.Revision, tc.stored)
+	}
 }
 
 func TestBrandingStore_SaveOmitsEmptyOptionalText(t *testing.T) {
@@ -308,6 +332,7 @@ func TestBrandingStore_ResetEmptiesButKeepsTheConfigMap(t *testing.T) {
 	assert.Equal(t, branding.DefaultBrand, cm.Labels[branding.BrandLabel])
 	assert.Equal(t, "me", cm.Annotations["keep"])
 	assert.Equal(t, "admin-user", cm.Annotations[BrandingChangedByAnnotation])
+	assert.Equal(t, "1", cm.Annotations[BrandingRevisionAnnotation], "a reset is a revision too")
 	writes := configMapWrites(cs)
 	require.Len(t, writes, 1)
 	assert.Equal(t, "update", writes[0].GetVerb(), "reset is an update, never a delete")

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,9 +33,11 @@ func (l *brandLoader) applyNow(stored *repositories.StoredBranding) {
 type hangingStore struct {
 	repositories.BrandingSettingsStore
 	started chan struct{}
+	calls   atomic.Int32
 }
 
 func (s *hangingStore) Version(ctx context.Context, _ string) (string, error) {
+	s.calls.Add(1)
 	select {
 	case s.started <- struct{}{}:
 	default:

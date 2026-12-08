@@ -56,8 +56,11 @@ type BrandPage struct {
 
 // Brand is the brand one core-bff serves now (GET /api/v1/branding/{brand}).
 type Brand struct {
-	Brand   string         `json:"brand"`
-	Version string         `json:"version"`
-	Status  BrandingStatus `json:"status"`
-	Page    *BrandPage     `json:"page,omitempty"`
+	Brand   string `json:"brand"`
+	Version string `json:"version"`
+	// Revision counts the saves and resets made through the settings API (0 when none was), so a
+	// page can tell a newer brand from an older one. Replicas serving the same stored brand agree.
+	Revision int64          `json:"revision"`
+	Status   BrandingStatus `json:"status"`
+	Page     *BrandPage     `json:"page,omitempty"`
 }

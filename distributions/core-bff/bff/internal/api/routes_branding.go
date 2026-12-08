@@ -18,7 +18,9 @@ const (
 // rights, and the MaaS portal's core-bff, which serves organization users, does not set the flag.
 func (app *App) registerBrandingRoutes(r *httprouter.Router) {
 	if app.brands != nil {
-		r.GET(BrandPath, app.secureRoute(app.GetBrandHandler))
+		// Open pages ask this route about twice a minute while visible; the identity cache saves a
+		// SelfSubjectReview on most of those asks. See identity_cache.go.
+		r.GET(BrandPath, app.secureCachedRoute(newIdentityCache(identityCacheTTL, identityCacheSize), app.GetBrandHandler))
 	}
 	if !app.config.EnableBrandingAdminAPI || app.config.PlatformType != config.PlatformOpenShift {
 		return

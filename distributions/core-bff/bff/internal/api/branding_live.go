@@ -29,12 +29,14 @@ const (
 	// brandReadTimeout caps one read (a poll, or the read a settings request makes) so a hanging API
 	// server cannot hold up the poller, a page request or shutdown.
 	brandReadTimeout = 10 * time.Second
-	// assetRefreshTimeout caps the read an asset request makes when it asks for a file version this
-	// core-bff does not serve yet (see refreshForAsset).
-	assetRefreshTimeout = 2 * time.Second
-	// assetRefreshGap is the least time between two such reads, so requests for unknown versions
-	// cannot turn into a stream of reads against the API server.
-	assetRefreshGap = time.Second
+	// catchUpTimeout caps the catch-up read (see catchUp), and so how long a request waits for it.
+	// On the dashboard, brand file requests go through the Node backend's proxy, whose
+	// headersTimeout for them is 2 s (BRANDING_ASSET_TIMEOUT_MS in backend/src/utils/pageBranding.ts).
+	// This must stay clearly below that timeout, or a slow catch-up read becomes a 504 there.
+	catchUpTimeout = time.Second
+	// catchUpGap is the least time from the end of one catch-up read to the start of the next, so
+	// requests that name unknown versions cannot turn into a stream of reads against the API server.
+	catchUpGap = time.Second
 )
 
 // brandView captures one frozen snapshot from the loader. Consumers load it once via atomic.Pointer, which
@@ -53,6 +55,8 @@ type brandView struct {
 	refused string
 	// version is the resourceVersion backing the active brand; empty selects the built-in default appearance.
 	version string
+	// revision is the save counter of the stored brand at version (repositories.StoredBranding.Revision).
+	revision int64
 	// brand is what this UI exposes; nil falls back to the default appearance.
 	brand *branding.Brand
 	// index is index.html after branding.RenderIndex; nil means ship the on-disk build artifact unchanged.
@@ -78,14 +82,18 @@ type brandLoader struct {
 	// is logged once instead of on every poll.
 	readFailing atomic.Bool
 
-	// assetMu serialises refreshForAsset; lastAssetRefresh is when its last read started.
-	assetMu          sync.Mutex
-	lastAssetRefresh time.Time
+	// base is the context catch-up reads run in: the loader's lifetime, not a request's.
+	base context.Context
+	// catchUpMu guards catchUpDone and catchUpEnd. catchUpDone is closed when the catch-up read in
+	// flight ends and is nil while none runs; catchUpEnd is when the last one ended.
+	catchUpMu   sync.Mutex
+	catchUpDone chan struct{}
+	catchUpEnd  time.Time
 }
 
 func newBrandLoader(key string, ui branding.UI, store repositories.BrandingSettingsStore, page []byte, logger *slog.Logger) *brandLoader {
 	l := &brandLoader{key: key, ui: ui, store: store, page: page, logger: logger,
-		interval: brandPollInterval, readTimeout: brandReadTimeout}
+		interval: brandPollInterval, readTimeout: brandReadTimeout, base: context.Background()}
 	l.view.Store(&brandView{empty: true})
 	return l
 }
@@ -97,12 +105,17 @@ func (l *brandLoader) current() *brandView { return l.view.Load() }
 // ConfigMap, bounded by readTimeout. Failures leave the served brand untouched. The reads run
 // without the lock; the result is applied only if no other load landed meanwhile.
 func (l *brandLoader) refresh(ctx context.Context) error {
+	return l.read(ctx, false)
+}
+
+// read is refresh. catchUp marks the bounded catch-up read, whose own deadline is not a failure.
+func (l *brandLoader) read(ctx context.Context, catchUp bool) error {
 	ctx, cancel := context.WithTimeout(ctx, l.readTimeout)
 	defer cancel()
 	start := l.current()
 	version, err := l.store.Version(ctx, l.key)
 	if err != nil {
-		l.readFailed(err)
+		l.readFailed(ctx, err, catchUp)
 		return err
 	}
 	if start.loaded && start.seen == version {
@@ -112,7 +125,7 @@ func (l *brandLoader) refresh(ctx context.Context) error {
 	var stored *repositories.StoredBranding
 	if version != "" {
 		if stored, err = l.store.Get(ctx, l.key); err != nil {
-			l.readFailed(err)
+			l.readFailed(ctx, err, catchUp)
 			return err
 		}
 	}
@@ -121,22 +134,48 @@ func (l *brandLoader) refresh(ctx context.Context) error {
 	return nil
 }
 
-// refreshForAsset runs one bounded read for a request that asked for a file version this core-bff
-// does not serve. Replicas poll on their own, so an open page can learn a new brand from one
-// replica and then ask another, which has not polled yet, for the new file. Reading now lets that
-// replica serve the new bytes instead of the old ones under the new URL. At most one such read
-// starts per assetRefreshGap; requests that arrive while it runs wait for it (bounded by
-// assetRefreshTimeout) and then use what it loaded.
-func (l *brandLoader) refreshForAsset(ctx context.Context) {
-	l.assetMu.Lock()
-	defer l.assetMu.Unlock()
-	if !l.lastAssetRefresh.IsZero() && time.Since(l.lastAssetRefresh) < assetRefreshGap {
-		return
+// catchUp reads the brand once for a request that names a brand this core-bff does not serve: a
+// brand file ?v= it has no file for, or a read API If-None-Match that is not its answer. Replicas
+// poll on their own, so an open page can learn a new brand from one replica and then ask another
+// that has not polled yet; reading now lets that replica answer with the new brand instead of
+// sending the page back to the old one.
+//
+// One catch-up read runs at a time. A request that comes while it runs does not start another: it
+// waits until that read ends or its own request ends, whichever is first. The read belongs to no
+// request (it runs in the loader's context, which shutdown cancels), so a caller that leaves does
+// not cut it short for the others; catchUpTimeout bounds it, so no request waits longer than that. A new read starts no sooner than catchUpGap after the last
+// one ended; a request inside the gap answers with what is served now.
+func (l *brandLoader) catchUp(ctx context.Context) {
+	l.catchUpMu.Lock()
+	done := l.catchUpDone
+	if done == nil {
+		if !l.catchUpEnd.IsZero() && time.Since(l.catchUpEnd) < catchUpGap {
+			l.catchUpMu.Unlock()
+			return
+		}
+		done = make(chan struct{})
+		l.catchUpDone = done
+		go l.catchUpRead(l.base, done)
 	}
-	l.lastAssetRefresh = time.Now()
-	ctx, cancel := context.WithTimeout(ctx, assetRefreshTimeout)
+	l.catchUpMu.Unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+// catchUpRead runs the catch-up read, then records its end and releases the requests waiting for it.
+func (l *brandLoader) catchUpRead(base context.Context, done chan struct{}) {
+	defer func() {
+		l.catchUpMu.Lock()
+		l.catchUpDone = nil
+		l.catchUpEnd = time.Now()
+		l.catchUpMu.Unlock()
+		close(done)
+	}()
+	ctx, cancel := context.WithTimeout(base, catchUpTimeout)
 	defer cancel()
-	_ = l.refresh(ctx)
+	_ = l.read(ctx, true)
 }
 
 // applySaved serves what a save or reset just wrote, so the replica that wrote it shows the change
@@ -163,9 +202,10 @@ func (l *brandLoader) applyIfCurrent(gen uint64, stored *repositories.StoredBran
 }
 
 // readFailed logs the first failure of a run of failed reads. A cancelled context (a page that
-// went away, or shutdown) is not a failure.
-func (l *brandLoader) readFailed(err error) {
-	if errors.Is(err, context.Canceled) {
+// went away, or shutdown) is not a failure, and neither is a catch-up read that ran into its own
+// short deadline: the next poll, with the full readTimeout, decides.
+func (l *brandLoader) readFailed(ctx context.Context, err error, catchUp bool) {
+	if errors.Is(err, context.Canceled) || (catchUp && ctx.Err() != nil) {
 		return
 	}
 	if !l.readFailing.Swap(true) {
@@ -207,7 +247,8 @@ func (l *brandLoader) applyLocked(stored *repositories.StoredBranding) {
 			return
 		}
 	}
-	l.view.Store(&brandView{gen: cur.gen + 1, loaded: true, seen: rv, empty: parsed == nil, version: rv, brand: brand, index: index})
+	l.view.Store(&brandView{gen: cur.gen + 1, loaded: true, seen: rv, empty: parsed == nil, version: rv,
+		revision: stored.Revision, brand: brand, index: index})
 	if brand == nil {
 		l.logger.Info("brand loaded; nothing to serve for this UI", slog.String("brand", l.key), slog.String("version", rv))
 		return
@@ -314,6 +355,7 @@ func (app *App) initBranding() error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	app.brandsStop = cancel
+	app.brands.base = ctx
 	app.brands.poll(ctx)
 	app.brandsDone.Add(1)
 	go func() {
