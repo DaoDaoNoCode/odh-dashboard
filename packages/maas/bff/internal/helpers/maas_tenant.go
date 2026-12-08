@@ -23,7 +23,7 @@ import (
 // PROTOTYPE: this header is a prototype choice for a cluster test. The tenant
 // gateway HTTPRoute sets (overwrites) it. How a tenant reaches this backend is
 // not decided; do not build on this header.
-const PortalTenantHeader = "x-odh-portal-tenant"
+const PortalTenantHeader = "x-maas-tenant"
 
 const (
 	// DefaultTenantName is what the default tenant's maas-api advertises on /v1/tenants.

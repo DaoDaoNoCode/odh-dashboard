@@ -18,7 +18,7 @@ import (
 )
 
 // TestAttachBFFMaaSClient_PortalTenantHeader checks that AttachBFFMaaSClient wires a MaaS BFF client to
-// forward x-odh-portal-tenant from the incoming request when set, and to omit that header when it is missing.
+// forward x-maas-tenant from the incoming request when set, and to omit that header when it is missing.
 func TestAttachBFFMaaSClient_PortalTenantHeader(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
@@ -77,7 +77,7 @@ func TestAttachBFFMaaSClient_PortalTenantHeader(t *testing.T) {
 }
 
 // TestModelsAA_MaaSSource_ForwardsPortalTenantHeader mirrors the portal "Model endpoints" route:
-// GET /api/v1/aaa/models?sources=maas should trigger an inter-BFF GET /models against maas-ui with x-odh-portal-tenant present.
+// GET /api/v1/aaa/models?sources=maas should trigger an inter-BFF GET /models against maas-ui with x-maas-tenant present.
 func TestModelsAA_MaaSSource_ForwardsPortalTenantHeader(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 

@@ -33,5 +33,5 @@ const (
 	//
 	// PROTOTYPE: this header is a prototype choice for a cluster test. How a tenant
 	// reaches this backend is not decided; do not build on this header.
-	PortalTenantHeader = "x-odh-portal-tenant"
+	PortalTenantHeader = "x-maas-tenant"
 )
