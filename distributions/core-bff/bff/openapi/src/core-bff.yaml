@@ -937,6 +937,44 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
+  # BRANDING ROUTES (RHAISTRAT-3163 POC)
+  # =============================================================================
+
+  /api/v1/branding/config:
+    summary: Active brand for this UI instance
+    description: >-
+      RHAISTRAT-3163 proof of concept. The request names no brand; core-bff decides which brand
+      to serve. The route exists only when core-bff runs with --branding-ui (dashboard or
+      portal), which also picks the fields returned; otherwise it answers 404. Any
+      authenticated user may call it.
+    get:
+      tags:
+        - Branding
+      operationId: getBrand
+      summary: Fetch active brand for this UI
+      description: >-
+        Delivers what core-bff currently serves for the brand: the values injected into
+        index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
+        is stored, or loading has not completed, page is omitted and the UI retains built-in
+        styling. The dashboard and portal pages do not call it: they use the brand rendered into
+        index.html. The caller must be signed in.
+      responses:
+        '200':
+          description: Active brand payload for this UI and its load status.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
 
@@ -2488,6 +2526,68 @@ components:
         data:
           success: true
           message: 'Connection to bucket my-bucket successful'
+
+    # RHAISTRAT-3163 POC: branding settings
+    BrandingStatus:
+      type: object
+      description: >-
+        Whether this core-bff serves the stored brand, from its own load of the ConfigMap.
+        None means the ConfigMap is empty or absent, so the UIs show their default look; Live
+        means this core-bff serves the stored resourceVersion; Loading means it has not read
+        this resourceVersion yet (it does within about 5 seconds); Invalid means it refused this
+        resourceVersion (message says why) and keeps serving the last brand it accepted, or the
+        default look when it accepted none since it started.
+      required: [state, message]
+      properties:
+        state:
+          type: string
+          enum: [None, Live, Loading, Invalid]
+          example: Live
+        message:
+          type: string
+          description: Why the stored brand was refused when state is Invalid; otherwise empty.
+          example: ''
+
+    Brand:
+      type: object
+      description: The brand one core-bff serves the caller now, as GET /api/v1/branding/config returns it.
+      required: [version, status]
+      properties:
+        version:
+          type: string
+          description: >-
+            resourceVersion of the ConfigMap the served brand came from. When the ConfigMap is
+            empty this is the empty ConfigMap's resourceVersion, while the default look is
+            served; it is empty only when no ConfigMap has been read.
+          example: '123456'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+        page:
+          $ref: '#/components/schemas/BrandPage'
+
+    BrandPage:
+      type: object
+      description: >-
+        The values core-bff stamps into this UI's index.html. Asset URLs name the file, not the
+        brand, and carry the file's hash as ?v=, so either replica can serve them.
+      required: [appName]
+      properties:
+        appName:
+          type: string
+          example: Acme AI Cloud
+        aboutText:
+          type: string
+          description: Plain text for the About dialog; only the dashboard has one.
+          example: Acme AI Cloud is the AI platform for Acme.
+        logoLight:
+          type: string
+          example: /branding/logo-light.svg?v=3a6eb0790f39ac87
+        logoDark:
+          type: string
+          example: /branding/logo-dark.svg?v=9c1185a5c5e9fc54
+        favicon:
+          type: string
+          example: /branding/favicon.svg?v=2c26b46b68ffc68f
 
   headers:
     RequestID:

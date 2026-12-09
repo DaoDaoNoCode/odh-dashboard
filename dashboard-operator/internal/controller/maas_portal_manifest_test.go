@@ -111,6 +111,8 @@ func TestRenderMaaSPortalManifestBundle(t *testing.T) {
 	assert.Contains(t, container["args"], "--namespace=portal-test")
 	assert.Contains(t, container["args"], "--static-assets-dir=/static/maas-portal")
 	assert.Contains(t, container["args"], "--mf-remotes-config=/etc/odh-dashboard/maas-portal-federation-config.json")
+	assert.Contains(t, container["args"], "--branding-ui=portal")
+	assert.Equal(t, "--namespace=portal-test", container["args"].([]interface{})[5], "the namespace replacement targets args.5")
 	containerSecurityContext := container["securityContext"].(map[string]interface{})
 	assert.Equal(t, true, containerSecurityContext["runAsNonRoot"])
 	assert.Equal(t, true, containerSecurityContext["readOnlyRootFilesystem"])
