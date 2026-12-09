@@ -38,7 +38,8 @@ func (l odhDashboardLifecycle) Reconcile(ctx context.Context, dashboard *v1alpha
 	if err != nil {
 		return dashboardReconcileResult{}, errors.Join(err, uploadConfigErr)
 	}
-	result, err := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, 0, l.availabilityTarget())
+	brandRetryAfter := r.reconcileDefaultBrand(ctx)
+	result, err := r.completeOpenShiftReconcile(ctx, dashboard, cm, cfg, features, uploadConfigErr, brandRetryAfter, l.availabilityTarget())
 	return dashboardReconcileResult{Result: result, CanAcknowledgeGeneration: err == nil}, err
 }
 

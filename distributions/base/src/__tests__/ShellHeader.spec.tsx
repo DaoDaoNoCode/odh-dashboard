@@ -8,10 +8,37 @@ import ShellHeader from '../ShellHeader';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
   useExtensions: jest.fn(),
-  LazyCodeRefComponent: ({ component: Component }: { component: React.ComponentType }) => (
-    <Component />
-  ),
+  // A component marked `pending` stands for a chunk that has not loaded yet.
+  LazyCodeRefComponent: ({
+    component: Component,
+    fallback,
+  }: {
+    component: React.ComponentType & { pending?: boolean };
+    fallback?: React.ReactNode;
+  }) => (Component.pending ? <>{fallback}</> : <Component />),
 }));
+
+let mockPageBranding: { logoLight?: string } | undefined;
+jest.mock('@odh-dashboard/ui-core/utilities/branding', () => ({
+  get PAGE_BRANDING() {
+    return mockPageBranding;
+  },
+}));
+
+const PendingLogo = Object.assign(() => null, { pending: true });
+
+const withBrandExtension = (logoComponent: React.ComponentType, href?: string) =>
+  jest.mocked(useExtensions).mockImplementation(
+    (guard) =>
+      [
+        {
+          type: 'app.masthead/brand',
+          uid: 'custom-brand',
+          pluginName: 'test',
+          properties: { logoComponent, href },
+        },
+      ].filter((extension) => !guard || guard(extension)) as ReturnType<typeof useExtensions>,
+  );
 
 const ProjectSelector: React.FC = () => <button>Project selector</button>;
 const UserMenu: React.FC = () => <button>User menu</button>;
@@ -20,6 +47,7 @@ describe('ShellHeader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(useExtensions).mockReturnValue([]);
+    mockPageBranding = undefined;
   });
 
   it('should render the default brand inside the constrained masthead logo link', () => {
@@ -60,6 +88,29 @@ describe('ShellHeader', () => {
     expect(screen.getByTestId('masthead-logo')).toContainElement(
       screen.getByRole('img', { name: 'Custom brand' }),
     );
+  });
+
+  it('should show the shell logo while a brand extension is loading on a page without a brand logo', () => {
+    withBrandExtension(PendingLogo);
+    render(
+      <MemoryRouter>
+        <ShellHeader />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('masthead-logo')).toContainElement(
+      screen.getByRole('img', { name: 'Red Hat AI (placeholder)' }),
+    );
+  });
+
+  it('should show no shell logo while the brand extension loads on a page stamped with a brand logo', () => {
+    mockPageBranding = { logoLight: '/branding/logo-light.svg?v=1' };
+    withBrandExtension(PendingLogo);
+    render(
+      <MemoryRouter>
+        <ShellHeader />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('masthead-logo')).toBeEmptyDOMElement();
   });
 
   it('should cycle keyboard focus through appearance settings and restore it on Escape', async () => {

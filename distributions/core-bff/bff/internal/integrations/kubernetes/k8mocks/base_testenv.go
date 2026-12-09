@@ -157,6 +157,10 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 		return err
 	}
 
+	if err := createBrandConfigMap(ctx, mockK8sClient, "opendatahub"); err != nil {
+		return err
+	}
+
 	err = createService(ctx, mockK8sClient, "dashboard", "opendatahub", "Dashboard", "Dashboard service", "10.0.0.10", "core")
 	if err != nil {
 		return err

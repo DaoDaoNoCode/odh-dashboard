@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
@@ -65,6 +66,10 @@ type App struct {
 	devFallbackToken string
 	// probeSemaphore limits concurrent connection test probes
 	probeSemaphore chan struct{}
+	// brands keeps the default brand current; nil when branding is off.
+	brands     *brandLoader
+	brandsStop context.CancelFunc
+	brandsDone sync.WaitGroup
 }
 
 type k8sSetupResult struct {
@@ -166,6 +171,10 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if err := app.initModuleProxies(); err != nil {
 		_ = app.Shutdown()
 		return nil, fmt.Errorf("failed to initialize module proxies: %w", err)
+	}
+
+	if err := app.initBranding(); err != nil {
+		return nil, err
 	}
 
 	return app, nil
@@ -281,6 +290,7 @@ func (app *App) ServeTLSWithoutClusterProfile() bool {
 
 func (app *App) Shutdown() error {
 	app.logger.Info("shutting down app...")
+	app.stopBranding()
 	if app.wsTracker != nil {
 		app.wsTracker.Stop()
 	}

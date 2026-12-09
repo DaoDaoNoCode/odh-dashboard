@@ -1,4 +1,8 @@
 const path = require('path');
+const {
+  productNameRestrictedSyntax,
+  productNameExcludedFiles,
+} = require('@odh-dashboard/eslint-config/product-names');
 
 module.exports = {
   parser: '@typescript-eslint/parser',
@@ -240,6 +244,12 @@ module.exports = {
       files: ['src/**/*.{js,jsx,ts,tsx}'],
       excludedFiles: ['src/__tests__/cypress/**'],
       extends: ['@odh-dashboard/eslint-config/feature-analytics'],
+    },
+    {
+      // Product names come from getDisplayProductName() or are left out, as in the dashboard.
+      files: ['src/**/*.{ts,tsx}'],
+      excludedFiles: productNameExcludedFiles,
+      rules: { 'no-restricted-syntax': ['error', ...productNameRestrictedSyntax] },
     },
     {
       // The standalone composition root supplies adapters, matching other feature workspaces.

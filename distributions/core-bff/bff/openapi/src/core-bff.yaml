@@ -937,6 +937,226 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
+  # BRANDING ROUTES
+  # =============================================================================
+
+  /api/v1/branding/config:
+    summary: Active brand for this UI instance
+    description: >-
+      The request names no brand; core-bff decides which brand
+      to serve. The route exists only when core-bff runs with --branding-ui (dashboard or
+      portal), which also picks the fields returned; otherwise it answers 404. Any
+      authenticated user may call it.
+    get:
+      tags:
+        - Branding
+      operationId: getBrand
+      summary: Fetch active brand for this UI
+      description: >-
+        Delivers what core-bff currently serves for the brand: the values injected into
+        index.html (name, About copy, logo and favicon URLs), plus load status. When nothing
+        is stored, or loading has not completed, page is omitted and the UI retains built-in
+        styling. The dashboard and portal pages do not call it: they use the brand rendered into
+        index.html. The caller must be signed in.
+      responses:
+        '200':
+          description: Active brand payload for this UI and its load status.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/branding/settings:
+    summary: Branding configuration (admin)
+    description: >-
+      GET/PUT/DELETE the brand a dashboard admin configures
+      under Settings > Branding; the request names no brand. GET uses core-bff's service
+      account. PUT and DELETE use the caller's token, never the service account: if Kubernetes
+      denies the caller, the response is 403 with the message "your account is not allowed to
+      change the brand settings". These paths exist on OpenShift only when core-bff runs with
+      --branding-ui=dashboard; otherwise they return 404. Every method requires admin:
+      non-admin callers receive 403.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandingSettings
+      summary: Read branding settings (admin)
+      description: >-
+        Yields the persisted brand and whether core-bff is serving it (status). If the
+        ConfigMap is missing or has no data, text fields are blank, files is empty, and
+        status.state is None; resourceVersion is blank only when the ConfigMap does not exist.
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandingSettingsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+    put:
+      tags:
+        - Branding
+      operationId: saveBrandingSettings
+      summary: Persist branding settings (admin)
+      description: >-
+        Saves the brand in one ConfigMap write with the caller's token. productName is
+        required; an omitted portalName or aboutText clears it. An uploaded file part replaces
+        its slot, a remove field clears it, and other slots keep their files. The merged brand,
+        kept files included, is checked with the rules core-bff's load uses; a refusal is a 400
+        whose message starts with the field name. A dark logo needs the matching light logo.
+        The body is at most 1 MiB (413), each file at most 128 KiB. If-Match must be the
+        resourceVersion from GET; a missing or stale value is 409, as is a ConfigMap the
+        operator has not created yet.
+      parameters:
+        - $ref: '#/components/parameters/BrandingIfMatch'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BrandingSaveRequest'
+            encoding:
+              logoLight:
+                contentType: image/svg+xml, image/png
+              logoDark:
+                contentType: image/svg+xml, image/png
+              favicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+              portalLogoLight:
+                contentType: image/svg+xml, image/png
+              portalLogoDark:
+                contentType: image/svg+xml, image/png
+              portalFavicon:
+                contentType: image/svg+xml, image/png, image/x-icon
+      responses:
+        '200':
+          $ref: '#/components/responses/BrandingSettingsResponse'
+        '400':
+          $ref: '#/components/responses/BrandingBadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BrandingForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandingConflict'
+        '413':
+          $ref: '#/components/responses/BrandingTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+    delete:
+      tags:
+        - Branding
+      operationId: resetBrandingSettings
+      summary: Clear branding back to defaults (admin)
+      description: >-
+        Clears the ConfigMap (no text, no files) using the resourceVersion from If-Match and
+        the caller's token. The ConfigMap object is not deleted. An already-empty map still
+        returns 204.
+      parameters:
+        - $ref: '#/components/parameters/BrandingIfMatch'
+      responses:
+        '204':
+          description: Branding cleared; UIs fall back to default appearance.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BrandingForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '409':
+          $ref: '#/components/responses/BrandingConflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+
+  /api/v1/branding/settings/files/{slot}:
+    summary: Single persisted brand asset (admin)
+    description: >-
+      Streams the file for one slot so the Branding UI can
+      preview it. Same gates as /api/v1/branding/settings for availability and admin
+      access.
+    get:
+      tags:
+        - Branding
+      operationId: getBrandingSettingsFile
+      summary: Download a persisted brand file (admin)
+      parameters:
+        - name: slot
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BrandingSlot'
+      responses:
+        '200':
+          description: >-
+            Raw file bytes. Content-Type reflects image/svg+xml, image/png, or image/x-icon from
+            the stored key extension, with X-Content-Type-Options nosniff, a sandbox
+            Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, and
+            Cache-Control no-store.
+          headers:
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+            Content-Security-Policy:
+              schema:
+                type: string
+                example: "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+            Cross-Origin-Resource-Policy:
+              schema:
+                type: string
+                enum: [same-origin]
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/x-icon:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/BFFForbidden'
+        '404':
+          $ref: '#/components/responses/BFFNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '503':
+          $ref: '#/components/responses/K8sUnavailable'
+        '504':
+          $ref: '#/components/responses/K8sTimeout'
+  # =============================================================================
   # CONNECTION TYPE ENDPOINTS
   # =============================================================================
 
@@ -2489,6 +2709,226 @@ components:
           success: true
           message: 'Connection to bucket my-bucket successful'
 
+    # Branding settings
+    BrandingSlot:
+      type: string
+      description: A branding file slot; it is also the multipart form name of its file part.
+      enum: [logoLight, logoDark, favicon, portalLogoLight, portalLogoDark, portalFavicon]
+      example: logoLight
+
+    BrandingFile:
+      type: object
+      description: Metadata of one stored branding file. The bytes are served by /api/v1/branding/settings/files/{slot}.
+      required: [key, contentType, size, sha256]
+      properties:
+        key:
+          type: string
+          description: ConfigMap binaryData key, the slot's file name with its extension.
+          example: logo-light.svg
+        contentType:
+          type: string
+          enum: [image/svg+xml, image/png, image/x-icon]
+          example: image/svg+xml
+        size:
+          type: integer
+          minimum: 0
+          example: 2048
+        sha256:
+          type: string
+          description: Hex SHA-256 of the file bytes.
+          pattern: '^[0-9a-f]{64}$'
+          example: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+
+    BrandingStatus:
+      type: object
+      description: >-
+        Whether this core-bff serves the stored brand, from its own load of the ConfigMap.
+        None means the ConfigMap is empty or absent, so the UIs show their default look; Live
+        means this core-bff serves the stored resourceVersion; Loading means it has not read
+        this resourceVersion yet (it does within about 5 seconds); Invalid means it refused this
+        resourceVersion (message says why) and keeps serving the last brand it accepted, or the
+        default look when it accepted none since it started.
+      required: [state, message]
+      properties:
+        state:
+          type: string
+          enum: [None, Live, Loading, Invalid]
+          example: Live
+        message:
+          type: string
+          description: Why the stored brand was refused when state is Invalid; otherwise empty.
+          example: ''
+
+    Brand:
+      type: object
+      description: The brand one core-bff serves the caller now, as GET /api/v1/branding/config returns it.
+      required: [version, status]
+      properties:
+        version:
+          type: string
+          description: >-
+            resourceVersion of the ConfigMap the served brand came from. When the ConfigMap is
+            empty this is the empty ConfigMap's resourceVersion, while the default look is
+            served; it is empty only when no ConfigMap has been read.
+          example: '123456'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+        page:
+          $ref: '#/components/schemas/BrandPage'
+
+    BrandPage:
+      type: object
+      description: >-
+        The values core-bff stamps into this UI's index.html. Asset URLs name the file, not the
+        brand, and carry the file's hash as ?v=, so either replica can serve them.
+      required: [appName]
+      properties:
+        appName:
+          type: string
+          example: Acme AI Cloud
+        aboutText:
+          type: string
+          description: Plain text for the About dialog; only the dashboard has one.
+          example: Acme AI Cloud is the AI platform for Acme.
+        logoLight:
+          type: string
+          example: /branding/logo-light.svg?v=3a6eb0790f39ac87
+        logoDark:
+          type: string
+          example: /branding/logo-dark.svg?v=9c1185a5c5e9fc54
+        favicon:
+          type: string
+          example: /branding/favicon.svg?v=2c26b46b68ffc68f
+
+    BrandingSettings:
+      type: object
+      description: >-
+        The stored brand. Text values are plain text; nothing is interpreted as markup. The
+        length limits apply to saves; a ConfigMap edited by hand can hold longer values, which
+        are returned as stored, with status.state Invalid.
+      required:
+        - productName
+        - portalName
+        - aboutText
+        - files
+        - resourceVersion
+        - changedAt
+        - status
+      properties:
+        productName:
+          type: string
+          description: At most 64 characters when saved through this API.
+          example: Acme AI Cloud
+        portalName:
+          type: string
+          description: >-
+            Name shown by the MaaS portal; empty means the portal uses productName. At most 64
+            characters when saved through this API.
+          example: Acme Model Portal
+        aboutText:
+          type: string
+          description: At most 1,000 characters when saved through this API.
+          example: Acme AI Cloud is the AI platform for Acme.
+        files:
+          type: object
+          description: Stored files keyed by slot; a slot without a file is absent.
+          properties:
+            logoLight:
+              $ref: '#/components/schemas/BrandingFile'
+            logoDark:
+              $ref: '#/components/schemas/BrandingFile'
+            favicon:
+              $ref: '#/components/schemas/BrandingFile'
+            portalLogoLight:
+              $ref: '#/components/schemas/BrandingFile'
+            portalLogoDark:
+              $ref: '#/components/schemas/BrandingFile'
+            portalFavicon:
+              $ref: '#/components/schemas/BrandingFile'
+          additionalProperties: false
+        resourceVersion:
+          type: string
+          description: Version of the stored settings; send it as If-Match on PUT and DELETE. Empty when the ConfigMap is absent.
+          example: '123456'
+        changedAt:
+          type: string
+          description: RFC 3339 UTC time of the last save or reset from the dashboard, or empty.
+          example: '2026-12-04T10:15:00Z'
+        status:
+          $ref: '#/components/schemas/BrandingStatus'
+      example:
+        productName: Acme AI Cloud
+        portalName: ''
+        aboutText: ''
+        files:
+          logoLight:
+            key: logo-light.svg
+            contentType: image/svg+xml
+            size: 2048
+            sha256: 3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7
+        resourceVersion: '123456'
+        changedAt: '2026-12-04T10:15:00Z'
+        status:
+          state: Live
+          message: ''
+
+    BrandingSaveRequest:
+      type: object
+      description: >-
+        multipart/form-data body of PUT /api/v1/branding/settings. Names: 1 to 64 characters after
+        trimming, without < or > or control characters. aboutText: at most 1,000 characters,
+        newline and tab allowed (CRLF is stored as LF, trailing whitespace is dropped), other control
+        characters refused. A file
+        part's form name is its slot; the extension of its filename picks the type (svg or png,
+        and ico for favicon slots). SVG files must pass the branding SVG allow-list (no scripts,
+        event handlers, external references or style blocks).
+      required: [productName]
+      properties:
+        productName:
+          type: string
+          example: Acme AI Cloud
+        portalName:
+          type: string
+          example: Acme Model Portal
+        aboutText:
+          type: string
+          example: Acme AI Cloud is the AI platform for Acme.
+        remove:
+          type: array
+          description: Slots to clear; repeat the field for several.
+          items:
+            $ref: '#/components/schemas/BrandingSlot'
+        logoLight:
+          type: string
+          format: binary
+        logoDark:
+          type: string
+          format: binary
+        favicon:
+          type: string
+          format: binary
+        portalLogoLight:
+          type: string
+          format: binary
+        portalLogoDark:
+          type: string
+          format: binary
+        portalFavicon:
+          type: string
+          format: binary
+
+  parameters:
+    BrandingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        resourceVersion of the brand settings the change is based on (from GET). A missing or
+        stale value is 409.
+      schema:
+        type: string
+        example: '123456'
+
   headers:
     RequestID:
       description: Fresh BFF UUIDv4; incoming identifiers are replaced.
@@ -2955,6 +3395,83 @@ components:
             code: 409
             reason: AlreadyExists
             message: the resource already exists
+
+    # Branding settings responses
+    BrandingSettingsResponse:
+      description: The stored brand and whether this core-bff serves it.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BrandingSettings'
+
+    BrandingBadRequest:
+      description: >-
+        The submitted brand is not valid. The message is fixed BFF text that names the field;
+        submitted values are never echoed.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: BAD_REQUEST
+              message: 'logoLight: the file is not an accepted SVG (logos may not contain scripts, event handlers, external references or style blocks); upload another file or remove it'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingConflict:
+      description: >-
+        If-Match is missing, the settings changed since they were read (stale If-Match), or
+        the dashboard operator has not created the brand ConfigMap yet.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: CONFLICT
+              message: 'the branding settings were changed since they were loaded; reload them and try again'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingForbidden:
+      description: >-
+        The caller is not a dashboard administrator, or Kubernetes refused the caller's own
+        token for the ConfigMap write.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: FORBIDDEN
+              message: 'your account is not allowed to change the brand settings'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
+
+    BrandingTooLarge:
+      description: The request body is larger than 1 MiB.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: REQUEST_ENTITY_TOO_LARGE
+              message: 'the request is larger than 1 MiB'
+              requestId: '6d755a02-faea-46ea-ae98-9de9cc8dc4f1'
 
     InternalServerError:
       headers:

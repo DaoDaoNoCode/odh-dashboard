@@ -1,4 +1,5 @@
-import { safeExecute, isValidUrl, isValidHttpUrl } from '#~/utilities/utils';
+import { mockOdhApplication } from '@odh-dashboard/k8s-core/__mocks__/mockOdhApplication';
+import { safeExecute, isValidUrl, isValidHttpUrl, isRedHatSupported } from '#~/utilities/utils';
 
 describe('safeExecute', () => {
   it('should return function result when successful', () => {
@@ -96,5 +97,15 @@ describe('isValidHttpUrl', () => {
 
   it('should return false for a URL missing a scheme', () => {
     expect(isValidHttpUrl('example.com/pipeline.yaml')).toBe(false);
+  });
+});
+
+describe('isRedHatSupported', () => {
+  it.each(['Red Hat', 'red hat', 'RedHat', 'redhat'])('should accept "%s"', (support) => {
+    expect(isRedHatSupported(mockOdhApplication({ support }))).toBe(true);
+  });
+
+  it.each(['third party support', 'community', ''])('should reject "%s"', (support) => {
+    expect(isRedHatSupported(mockOdhApplication({ support }))).toBe(false);
   });
 });

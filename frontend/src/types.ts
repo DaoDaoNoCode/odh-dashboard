@@ -523,7 +523,9 @@ export type KeyValuePair = {
 export enum OdhPlatformType {
   // eslint-disable-next-line no-restricted-syntax
   OPEN_DATA_HUB = 'Open Data Hub',
+  // eslint-disable-next-line no-restricted-syntax -- release name the operator reports; compared, not shown
   SELF_MANAGED_RHOAI = 'OpenShift AI Self-Managed',
+  // eslint-disable-next-line no-restricted-syntax -- release name the operator reports; compared, not shown
   MANAGED_RHOAI = 'OpenShift AI Cloud Service',
 } // Reference: https://github.com/red-hat-data-services/rhods-operator/blob/main/pkg/cluster/const.go
 

@@ -31,6 +31,7 @@ import {
   isMastheadToolbarItemExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
+import { PAGE_BRANDING } from '@odh-dashboard/ui-core/utilities/branding';
 import { useThemeContext } from './ThemeContext';
 import logoLight from './images/red-hat-ai-light.svg';
 import logoDark from './images/red-hat-ai-dark.svg';
@@ -52,30 +53,41 @@ const ThemeAutoIcon = (
   </svg>
 );
 
+/** The shell's own masthead logo, for a brand extension that has no logo to show. */
+export const ShellDefaultLogo: React.FC = () => {
+  const { theme } = useThemeContext();
+  const logo = theme === 'dark' ? logoDark : logoLight;
+  return (
+    <Brand src={`data:image/svg+xml,${encodeURIComponent(logo)}`} alt="Red Hat AI (placeholder)" />
+  );
+};
+
 const ShellBrand: React.FC = () => {
   const brandExtensions = useExtensions(isMastheadBrandExtension);
-  const { theme } = useThemeContext();
 
   if (brandExtensions.length > 0) {
     const { logoComponent, href = '/' } = brandExtensions[0].properties;
     return (
       <MastheadBrand>
         <MastheadLogo component={ShellBrandLink} href={href} data-testid="masthead-logo">
-          <LazyCodeRefComponent key={brandExtensions[0].uid} component={logoComponent} />
+          <LazyCodeRefComponent
+            key={brandExtensions[0].uid}
+            component={logoComponent}
+            // A page stamped with a brand logo shows nothing until the extension has loaded, never
+            // the shell's logo first; any other page shows the shell's logo at once.
+            fallback={
+              PAGE_BRANDING?.logoLight || PAGE_BRANDING?.logoDark ? null : <ShellDefaultLogo />
+            }
+          />
         </MastheadLogo>
       </MastheadBrand>
     );
   }
 
-  const logo = theme === 'dark' ? logoDark : logoLight;
-
   return (
     <MastheadBrand>
       <MastheadLogo component={ShellBrandLink} href="/" data-testid="masthead-logo">
-        <Brand
-          src={`data:image/svg+xml,${encodeURIComponent(logo)}`}
-          alt="Red Hat AI (placeholder)"
-        />
+        <ShellDefaultLogo />
       </MastheadLogo>
     </MastheadBrand>
   );

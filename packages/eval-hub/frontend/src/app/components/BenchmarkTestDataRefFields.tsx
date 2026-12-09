@@ -74,7 +74,7 @@ const FIELDS_BY_SOURCE: Record<TestDataRefSource, FieldConfig[]> = {
       required: true,
       placeholder: 'my-s3-connection-secret',
       helperText:
-        'Secret in the evaluation job namespace containing AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, and AWS_S3_ENDPOINT keys; ODH S3 connection secrets qualify.',
+        'Secret in the evaluation job namespace containing AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION, and AWS_S3_ENDPOINT keys; S3 connection secrets qualify.',
     },
   ],
   pvc: [

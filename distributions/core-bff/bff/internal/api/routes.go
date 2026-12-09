@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/julienschmidt/httprouter"
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/constants"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/helpers"
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/httpcontract"
@@ -45,6 +46,7 @@ func (app *App) newServiceMux() *http.ServeMux {
 	app.registerConfigRoutes(apiRouter)
 	app.registerConnectionTypeRoutes(apiRouter)
 	app.registerModelServingRoutes(apiRouter)
+	app.registerBrandingRoutes(apiRouter)
 
 	mux := http.NewServeMux()
 	mux.Handle(APIPathPrefix+"/", apiRouter)
@@ -115,6 +117,16 @@ func (app *App) serveIndexHTML(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "document unavailable", http.StatusInternalServerError)
 		return
 	}
+	// The shell is rendered with the brand served now, on each request, as the
+	// Node path does (pageBrandingHandler); the nonce substitution below stacks on it. RenderIndex
+	// fails only when the brand's JSON cannot be marshalled, which a struct of strings cannot.
+	if l := app.brandForRequest(r); l != nil {
+		if b := l.current().brand; b != nil {
+			if branded, err := branding.RenderIndex(shell, b, l.ui); err == nil {
+				shell = branded
+			}
+		}
+	}
 
 	nonce := cspNonceFromRequest(r)
 	body := bytes.ReplaceAll(shell, []byte(constants.CSPNoncePlaceholder), []byte(nonce))
@@ -138,6 +150,7 @@ func (app *App) newCombinedMux(serviceMux *http.ServeMux, staticHandler http.Han
 	app.registerPublicHealthcheckRoute(mux)
 	app.registerPublicNIMRoutes(mux)
 	app.registerPublicOpenAPIRoutes(mux)
+	app.registerPublicBrandingRoute(mux)
 	mux.Handle("/", app.publicRoute(staticHandler))
 
 	// Authenticated routes (token required)

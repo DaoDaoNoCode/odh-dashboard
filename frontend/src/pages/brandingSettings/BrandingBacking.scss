@@ -1,0 +1,11 @@
+// Each thumbnail sits on a fixed light or dark masthead backing, whatever theme the page uses, so
+// an admin sees a logo on the background it gets in that theme. PatternFly has no theme-independent
+// surface, so the backing sets the card background from palette tokens kept in one local variable.
+.odh-branding-backing.pf-v6-c-card {
+  --odh-branding-backing--BackgroundColor: var(--pf-t--color--gray--10);
+  --pf-v6-c-card--BackgroundColor: var(--odh-branding-backing--BackgroundColor);
+
+  &.m-dark {
+    --odh-branding-backing--BackgroundColor: var(--pf-t--color--gray--95);
+  }
+}

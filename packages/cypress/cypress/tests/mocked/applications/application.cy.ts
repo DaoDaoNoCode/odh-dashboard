@@ -150,11 +150,14 @@ describe('Application', () => {
     aboutDialog.show();
 
     aboutDialog.findText().should('contain.text', 'Open Data Hub');
-    aboutDialog.findProductName().should('contain.text', 'test application');
-    aboutDialog.findProductVersion().should('contain.text', '1.0.1');
+    aboutDialog.findAttribution().should('not.exist');
+    aboutDialog.findProductVersionLabel().should('have.text', 'Product version');
+    aboutDialog.findProductVersion().should('have.text', 'test application 1.0.1');
     aboutDialog.findChannel().should('contain.text', 'fast');
     aboutDialog.isUserAccessLevel();
     aboutDialog.findLastUpdate().should('contain.text', 'June 25, 2024');
+    aboutDialog.findComponentsHeading().should('exist');
+    aboutDialog.findTableColumnHeader('Component').should('exist');
   });
 
   it('should show the about modal for ODH component releases table', () => {
@@ -204,7 +207,7 @@ describe('Application', () => {
     appChrome.visit();
     aboutDialog.show();
 
-    aboutDialog.findProductName().should('contain.text', 'Open Data Hub');
+    aboutDialog.findProductVersion().should('have.text', 'Open Data Hub 1.0.1');
   });
 
   it('should show the about modal for RHOAI application', () => {
@@ -227,7 +230,7 @@ describe('Application', () => {
     aboutDialog.show();
 
     aboutDialog.findText().should('contain.text', 'OpenShift');
-    aboutDialog.findProductName().should('contain.text', 'OpenShift AI');
+    aboutDialog.findProductVersion().should('have.text', 'OpenShift AI Self-Managed 2.21.0');
   });
 
   it('should show the login modal when receiving a 403 status code', () => {

@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { FastifyReply, FastifyRequest } from 'fastify';
 import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
 import { CSP_NONCE_PLACEHOLDER } from '@odh-dashboard/app-config/security-policy';
 import { DEV_MODE } from '../utils/constants';
@@ -9,14 +9,17 @@ import {
   getCspMode,
   setNoStoreCacheHeaders,
 } from '../utils/securityHeaders';
+import { BrandPage, setupPageBranding } from '../utils/pageBranding';
+import { KubeFastifyInstance } from '../types';
 
 // The rendered value is placed in an application/json script element. Escape
 // HTML-significant characters so configuration cannot terminate that element.
 const escapeJsonForHtmlScript = (json: string): string =>
   json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 
-export default async (fastify: FastifyInstance): Promise<void> => {
+export default async (fastify: KubeFastifyInstance): Promise<void> => {
   let mfRemotesJson: string;
+  let brandPage: BrandPage | undefined;
   try {
     const mfConfigs = getModuleFederationConfigs(DEV_MODE);
     const remotes = [
@@ -29,6 +32,8 @@ export default async (fastify: FastifyInstance): Promise<void> => {
     ];
     mfRemotesJson =
       remotes.length > 0 ? escapeJsonForHtmlScript(JSON.stringify(remotes)) : undefined;
+    // The core-bff sidecar applies the brand to the page; see utils/pageBranding.ts.
+    brandPage = await setupPageBranding(fastify, mfConfigs);
   } catch (e) {
     fastify.log.error(e, errorHandler(e));
   }
@@ -45,11 +50,13 @@ export default async (fastify: FastifyInstance): Promise<void> => {
     setNoStoreCacheHeaders(reply);
 
     const nonce = createCspNonce();
-    const html = await fastify.view('index.html', { mfRemotesJson });
+    const rendered = String(await fastify.view('index.html', { mfRemotesJson }));
+    // Branding runs before the nonce swap; the branding path keeps the placeholder intact.
+    const html = brandPage ? await brandPage(rendered) : rendered;
 
     reply.type('text/html; charset=utf-8');
     applyContentSecurityPolicy(reply, getCspMode(), nonce);
 
-    return reply.send(String(html).replaceAll(CSP_NONCE_PLACEHOLDER, nonce));
+    return reply.send(html.replaceAll(CSP_NONCE_PLACEHOLDER, nonce));
   });
 };

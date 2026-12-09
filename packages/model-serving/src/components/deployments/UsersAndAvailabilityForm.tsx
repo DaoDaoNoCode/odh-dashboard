@@ -68,9 +68,7 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
           <FormGroup label="Users" data-testid="model-users" fieldId="model-users">
             <FormHelperText className="pf-v6-u-mb-md">
               <HelperText>
-                <HelperTextItem>
-                  Select which users can discover this endpoint within OpenShift AI.
-                </HelperTextItem>
+                <HelperTextItem>Select which users can discover this endpoint.</HelperTextItem>
               </HelperText>
             </FormHelperText>
             <GenericFieldRenderer
