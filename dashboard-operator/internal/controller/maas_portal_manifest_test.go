@@ -63,7 +63,7 @@ func TestRenderMaaSPortalManifestBundle(t *testing.T) {
 	rendered, err := engine.Render(dir, kustomize.WithNamespace("portal-test"))
 	require.NoError(t, err)
 	rendered = setMaaSPortalOperatorSubscriptionNamespaces(rendered, "custom-operators")
-	require.Len(t, rendered, 19, "bundle must include scoped subscription RBAC in default and configured operator namespaces")
+	require.Len(t, rendered, 21, "bundle must include scoped subscription RBAC in default and configured operator namespaces")
 
 	resources := make(map[string]*unstructured.Unstructured, len(rendered))
 	for i := range rendered {
@@ -231,6 +231,7 @@ func TestRenderMaaSPortalManifestBundle(t *testing.T) {
 	assertOperatorSubscriptionRole(t, resources, "openshift-operators", "opendatahub-operator")
 	assertOperatorSubscriptionRole(t, resources, "custom-operators", "rhods-operator")
 	assertOperatorSubscriptionRole(t, resources, "custom-operators", "opendatahub-operator")
+	assertDashboardBrandRole(t, resources)
 
 	networkPolicy := resources["NetworkPolicy/"+maasPortalName]
 	require.NotNil(t, networkPolicy)
@@ -317,6 +318,28 @@ func assertOperatorSubscriptionRole(t *testing.T, resources map[string]*unstruct
 	require.True(t, found)
 	require.Len(t, subjects, 1)
 	assert.Equal(t, "portal-test", subjects[0].(map[string]interface{})["namespace"])
+}
+
+func assertDashboardBrandRole(t *testing.T, resources map[string]*unstructured.Unstructured) {
+	t.Helper()
+	role := resources["Role/maas-portal-dashboard-brand/portal-test"]
+	require.NotNil(t, role, "the brand Role lands in the applications namespace")
+	rules, found, err := unstructured.NestedSlice(role.Object, "rules")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, []interface{}{map[string]interface{}{
+		"apiGroups":     []interface{}{""},
+		"resources":     []interface{}{"configmaps"},
+		"resourceNames": []interface{}{"dashboard-brand-default"},
+		"verbs":         []interface{}{"get"},
+	}}, rules)
+
+	binding := resources["RoleBinding/maas-portal-dashboard-brand/portal-test"]
+	require.NotNil(t, binding, "the brand RoleBinding lands in the applications namespace")
+	subjects, found, err := unstructured.NestedSlice(binding.Object, "subjects")
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, []interface{}{map[string]interface{}{"kind": "ServiceAccount", "name": maasPortalName, "namespace": "portal-test"}}, subjects)
 }
 
 func namedManifestObject(t *testing.T, objects []interface{}, name string) map[string]interface{} {

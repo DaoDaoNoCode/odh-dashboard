@@ -436,6 +436,7 @@ func (r *DashboardReconciler) deleteLabeledMaaSPortalRBACResources(ctx context.C
 		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleList{}),
 		r.deleteLabeledMaaSPortalResourceList(ctx, r, &rbacv1.ClusterRoleBindingList{}),
 		r.deleteLabeledMaaSPortalOperatorSubscriptionRBACResources(ctx),
+		r.deleteLabeledMaaSPortalBrandRBACResources(ctx),
 	)
 }
 
