@@ -106,6 +106,13 @@ func (c EnvConfig) validateCore(add func(string, ...any)) {
 			PlatformOpenShift, PlatformXKS)
 	}
 
+	switch c.BrandingUI {
+	case "dashboard", "portal", "":
+	default:
+		add("BRANDING_UI/--branding-ui is not a supported value (value omitted); it must be %q, %q, or empty for no branding",
+			"dashboard", "portal")
+	}
+
 	switch c.AdmissionMode {
 	case AdmissionModeAuthResource, AdmissionModeAuthenticated, "":
 	default:
