@@ -92,8 +92,8 @@ const RevokeAllApiKeysModal: React.FC<RevokeAllApiKeysModalProps> = ({ onClose, 
         <Stack hasGutter>
           <StackItem>
             All of your API keys will be revoked, and any applications or services currently using
-            them will lose access. The keys will remain visible from within OpenShift AI, but can no
-            longer be used for authentication.
+            them will lose access. The keys will still be listed, but can no longer be used for
+            authentication.
           </StackItem>
 
           <StackItem>
