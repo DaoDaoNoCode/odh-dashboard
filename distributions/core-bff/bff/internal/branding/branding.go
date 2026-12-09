@@ -1,11 +1,10 @@
 // Package branding maps persisted brand configuration onto what a single UI exposes: display name,
-// About copy, logo assets and favicon, plus index.html patched to reference them. RHAISTRAT-3163
-// proof of concept; not intended for production.
+// About copy, logo assets and favicon, plus index.html patched to reference them.
 //
-// The brand is the ConfigMap dashboard-brand-default in the dashboard namespace; there is one
+// The brand is the ConfigMap dashboard-brand-default in the applications namespace; there is one
 // brand. String keys live in data (productName, portalName,
-// aboutText); binary payloads use binaryData keyed by each slot's filename (logo-light.svg,
-// portal-favicon.ico, ...). Missing or empty ConfigMap data implies no brand—the UIs render
+// aboutText); files are keyed by each slot's filename (logo-light.svg, portal-favicon.ico, ...)
+// in binaryData or data. Missing or empty ConfigMap data implies no brand—the UIs render
 // built-in defaults. core-bff loads the ConfigMap directly, validates via ParseStored, and
 // selects fields for its UI through Stored.For.
 package branding

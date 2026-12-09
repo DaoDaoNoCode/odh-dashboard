@@ -126,7 +126,7 @@ describe('module federation proxy error handling', () => {
   });
 });
 
-// RHAISTRAT-3163 POC: when the dashboard scales past one replica, /core-bff/api should use this Pod's local core-bff.
+// With more than one dashboard replica, /core-bff/api must use the core-bff in the same Pod.
 describe('core-bff proxy target', () => {
   beforeEach(() => {
     jest.clearAllMocks();

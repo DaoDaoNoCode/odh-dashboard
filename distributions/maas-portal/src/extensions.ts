@@ -23,7 +23,7 @@ const extensions: Extension[] = [
     },
   } satisfies RouteExtension,
 
-  // Masthead brand (RHAISTRAT-3163 POC). Always registered: PortalBrandLogo shows the logo of the
+  // Masthead brand. Always registered: PortalBrandLogo shows the logo of the
   // brand rendered into the page when there is one and the shell's own logo otherwise.
   {
     type: 'app.masthead/brand',

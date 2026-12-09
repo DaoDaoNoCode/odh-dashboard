@@ -8,7 +8,7 @@ import { DEV_MODE } from './constants';
 import { getServiceUpstream, ProxyUndiciOptions, registerProxy } from './proxy';
 
 /**
- * RHAISTRAT-3163 POC. The Node backend does not stamp pages itself—it hands rendered HTML to the
+ * The Node backend does not stamp pages itself—it hands rendered HTML to the
  * core-bff sidecar for branding and routes brand-asset requests there. When the sidecar has no
  * brand, errors, or exceeds its deadline, callers receive the same HTML Node already produced.
  */
@@ -56,9 +56,10 @@ export const sidecarAddress = (target: SidecarTarget): SidecarAddress => {
 };
 
 /**
- * RHAISTRAT-3163 POC: for `/core-bff/api`, proxy via loopback to this Pod's core-bff rather than
- * the cluster Service. With two dashboard replicas, Service routing often hits the peer Pod, which
- * NetworkPolicy blocks—roughly half of attempts then hung until timeout. Other paths get no override.
+ * For `/core-bff/api`, proxy over loopback to this Pod's core-bff rather than through the Service.
+ * With more than one dashboard replica, a request sent through the Service can reach another Pod's
+ * core-bff, so a save and the read that follows it can land on different Pods. Other paths keep the
+ * Service address.
  */
 export const podLocalProxyOptions = (
   path: string,

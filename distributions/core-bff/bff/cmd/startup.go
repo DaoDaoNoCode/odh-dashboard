@@ -189,7 +189,7 @@ func parseStartupConfig(args []string, errOut io.Writer) (startupConfig, error) 
 		"Path to module federation remotes config file")
 	fs.StringVar(&cfg.BrandingUI, "branding-ui",
 		getEnvAsString("BRANDING_UI", ""),
-		"Which UI's brand this core-bff serves: dashboard, portal, or empty for none (RHAISTRAT-3163 POC)")
+		"Which UI's brand this core-bff serves: dashboard, portal, or empty for none")
 	fs.StringVar(&cfg.DevUser, "dev-user",
 		getEnvAsString("DEV_USER", "developer"),
 		"Username for dev-mode identity fallback")

@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC: coverage of the branding settings endpoint exposed to cluster admins.
+// Tests for the branding settings endpoints exposed to dashboard admins.
 
 import (
 	"bytes"

@@ -32,7 +32,7 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
     ];
     mfRemotesJson =
       remotes.length > 0 ? escapeJsonForHtmlScript(JSON.stringify(remotes)) : undefined;
-    // RHAISTRAT-3163 POC: brand injection lives in the core-bff sidecar—see utils/pageBranding.ts.
+    // The core-bff sidecar applies the brand to the page; see utils/pageBranding.ts.
     brandPage = await setupPageBranding(fastify, mfConfigs);
   } catch (e) {
     fastify.log.error(e, errorHandler(e));
@@ -51,7 +51,7 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
 
     const nonce = createCspNonce();
     const rendered = String(await fastify.view('index.html', { mfRemotesJson }));
-    // RHAISTRAT-3163 POC: branding runs before nonce swap; the branding path keeps the placeholder intact.
+    // Branding runs before the nonce swap; the branding path keeps the placeholder intact.
     const html = brandPage ? await brandPage(rendered) : rendered;
 
     reply.type('text/html; charset=utf-8');

@@ -1,6 +1,6 @@
 package repositories
 
-// RHAISTRAT-3163 POC: exercises the ConfigMap-backed brand settings repository.
+// Exercises the ConfigMap-backed brand settings repository.
 
 import (
 	"context"

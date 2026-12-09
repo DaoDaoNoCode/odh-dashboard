@@ -200,7 +200,7 @@ type EnvConfig struct {
 	MFRemotesConfig string
 
 	// BrandingUI picks which UI's brand fields this core-bff serves: "dashboard", "portal", or
-	// empty for no branding. RHAISTRAT-3163 POC.
+	// empty for no branding.
 	BrandingUI string
 
 	// DevUser is the username injected when DevMode is true and no upstream identity is present.

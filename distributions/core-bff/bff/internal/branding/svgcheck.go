@@ -1,6 +1,6 @@
 package branding
 
-// RHAISTRAT-3163 POC: allow-list check for SVG brand files. core-bff runs it on save and on every
+// Allow-list check for SVG brand files. core-bff runs it on save and on every
 // load of the brand ConfigMap. The cases are in svgcheck_test.go.
 
 import (

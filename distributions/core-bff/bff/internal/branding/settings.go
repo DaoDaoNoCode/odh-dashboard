@@ -1,6 +1,6 @@
 package branding
 
-// RHAISTRAT-3163 POC: the keys of a brand ConfigMap (dashboard-brand-<brand>) and the checks
+// The keys of the brand ConfigMap (dashboard-brand-default) and the checks
 // core-bff applies to them, both before a save and when it loads the brand.
 
 import (

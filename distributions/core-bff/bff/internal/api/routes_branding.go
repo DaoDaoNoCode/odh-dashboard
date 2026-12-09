@@ -6,7 +6,7 @@ import (
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/config"
 )
 
-// RHAISTRAT-3163 POC: branding endpoints. No path names a brand: core-bff picks the brand for each
+// Branding endpoints. No path names a brand: core-bff picks the brand for each
 // request (brandForRequest).
 const (
 	BrandPath                = APIPathPrefix + APIVersion + "/branding/config"

@@ -692,7 +692,7 @@ func TestValidate_AuthTokenHeaderMustBeAbleToCarryAToken(t *testing.T) {
 	require.NoError(t, cfg.Validate(TLSFiles{}))
 }
 
-// RHAISTRAT-3163 POC.
+// --branding-ui accepts dashboard, portal or empty, and nothing else.
 func TestValidate_Branding(t *testing.T) {
 	for _, ui := range []string{"", "dashboard", "portal"} {
 		cfg := productionConfig()

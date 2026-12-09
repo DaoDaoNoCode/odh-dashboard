@@ -263,7 +263,7 @@ spec:
             - '--auth-token-header=x-forwarded-access-token'
             - '--auth-token-prefix='
             - '--port=8943'
-            # RHAISTRAT-3163 POC: serves the dashboard's brand and, on OpenShift, the admin API
+            # Serves the dashboard's brand and, on OpenShift, the admin API
             # under Settings > Branding.
             - '--branding-ui=dashboard'
             - '--cert-file=/etc/tls/private/tls.crt'

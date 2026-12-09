@@ -1,6 +1,6 @@
 package models
 
-// RHAISTRAT-3163 POC: JSON served by the branding endpoints (/api/v1/branding/config and
+// JSON served by the branding endpoints (/api/v1/branding/config and
 // /api/v1/branding/settings).
 
 // Brand states, from this core-bff's own load of the brand ConfigMap.

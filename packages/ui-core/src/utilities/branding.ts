@@ -2,7 +2,7 @@
 // Bundlers usually replace each process.env.X with a compile-time literal; destructuring those lookups often prevents that substitution.
 
 /**
- * Branding payload the server places in the page markup (RHAISTRAT-3163 proof of concept).
+ * Branding payload the server places in the page markup.
  *
  * On branded deployments, core-bff injects a `<script id="branding-json" type="application/json">`
  * element into `index.html`. If the tag is missing, consumers keep build-time defaults and

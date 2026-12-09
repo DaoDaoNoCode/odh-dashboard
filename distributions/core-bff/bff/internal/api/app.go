@@ -66,7 +66,7 @@ type App struct {
 	devFallbackToken string
 	// probeSemaphore limits concurrent connection test probes
 	probeSemaphore chan struct{}
-	// brands keeps the default brand current (RHAISTRAT-3163 POC); nil when branding is off.
+	// brands keeps the default brand current; nil when branding is off.
 	brands     *brandLoader
 	brandsStop context.CancelFunc
 	brandsDone sync.WaitGroup

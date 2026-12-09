@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC — runs brand read flows on a real API server (envtest):
+// Runs brand read flows on a real API server (envtest):
 // metadata-only version lookup, full ConfigMap read, and loader reflecting edits without restart.
 
 import (

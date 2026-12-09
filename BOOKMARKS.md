@@ -26,7 +26,7 @@ Central index of key documentation in the ODH Dashboard monorepo.
 | [Extensibility](docs/extensibility.md) | Plugin/extension system |
 | [Quality Gates](docs/modular-architecture-quality-gates.md) | Modular architecture quality standards |
 | [Content Security Policy](docs/content-security-policy.md) | CSP on HTML responses for the Node backend and Go core-bff — `CSP_MODE`, directive rationale and development delta, Segment violation reporting |
-| [Branding (POC)](docs/branding.md) | RHAISTRAT-3163 POC walkthrough: `dashboard-brand-default` ConfigMap read live by core-bff, Settings → Branding UI, constraints, and post-change behavior |
+| [Branding](docs/branding.md) | `dashboard-brand-default` ConfigMap read live by core-bff, Settings → Branding UI, constraints, and post-change behavior |
 
 ---
 

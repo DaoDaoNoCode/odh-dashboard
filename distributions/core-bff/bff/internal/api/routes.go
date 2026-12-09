@@ -117,7 +117,7 @@ func (app *App) serveIndexHTML(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "document unavailable", http.StatusInternalServerError)
 		return
 	}
-	// RHAISTRAT-3163 POC: the shell is rendered with the brand served now, on each request, as the
+	// The shell is rendered with the brand served now, on each request, as the
 	// Node path does (pageBrandingHandler); the nonce substitution below stacks on it. RenderIndex
 	// fails only when the brand's JSON cannot be marshalled, which a struct of strings cannot.
 	if l := app.brandForRequest(r); l != nil {

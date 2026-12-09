@@ -26,7 +26,7 @@ type Repositories struct {
 	Prometheus                 *PrometheusRepository
 	OperatorSubscriptionStatus *OperatorSubscriptionStatusRepository
 	GatewayDiscovery           *GatewayDiscoveryRepository
-	// BrandingSettings stores the admin-set brand (RHAISTRAT-3163 POC).
+	// BrandingSettings stores the admin-set brand.
 	BrandingSettings BrandingSettingsStore
 }
 

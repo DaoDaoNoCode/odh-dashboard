@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC: core-bff picks up brand data at runtime. The loader watches the brand ConfigMap
+// core-bff picks up brand data at runtime. The loader polls the brand ConfigMap
 // via the service account (metadata on each pass, a full fetch only after resourceVersion moves),
 // checks the payload, then swaps the in-memory brand atomically; index.html is rendered from it per request.
 // Pod restart is unnecessary when branding changes.

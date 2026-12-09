@@ -16,14 +16,6 @@ class AppChrome {
     return this;
   }
 
-  findMastheadLogo() {
-    return cy.findByTestId('masthead-brand-logo');
-  }
-
-  findFavicon() {
-    return cy.get('head link[rel~="icon"]');
-  }
-
   findNavToggle() {
     return cy.get('#page-nav-toggle');
   }

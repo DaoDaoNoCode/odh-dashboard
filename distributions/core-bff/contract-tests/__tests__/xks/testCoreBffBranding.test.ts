@@ -3,7 +3,7 @@
  */
 import { apiClient, apiSchema, expectError } from '../helpers';
 
-// RHAISTRAT-3163 POC — xKS contract jobs start without --branding-ui, so core-bff keeps no brand
+// xKS contract jobs start without --branding-ui, so core-bff keeps no brand
 // loader and serves neither the read route nor the admin settings routes. The Go tests cover xKS
 // with --branding-ui=dashboard.
 

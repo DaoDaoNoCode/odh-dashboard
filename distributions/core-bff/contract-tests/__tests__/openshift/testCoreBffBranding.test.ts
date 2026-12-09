@@ -10,7 +10,7 @@ import {
   unauthenticatedClient,
 } from '../helpers';
 
-// Branding API coverage for the RHAISTRAT-3163 proof of concept. OpenShift contract tests bring up
+// Branding API coverage. OpenShift contract tests bring up
 // the BFF with --branding-ui=dashboard (the read route, the brand files and, on OpenShift, the
 // settings routes). Mock mode creates the empty brand ConfigMap the dashboard
 // operator creates.

@@ -11,7 +11,7 @@ import (
 )
 
 // createBrandConfigMap creates the empty default brand ConfigMap in ns, as the dashboard
-// operator does on a cluster (RHAISTRAT-3163 POC).
+// operator does on a cluster.
 func createBrandConfigMap(ctx context.Context, k8sClient k8sclient.Interface, ns string) error {
 	_, err := k8sClient.CoreV1().ConfigMaps(ns).Create(ctx, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{

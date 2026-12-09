@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC: inject branding into HTML responses and add HTTP handlers for brand assets.
+// Injects branding into HTML responses and adds HTTP handlers for brand assets.
 
 import (
 	"encoding/json"

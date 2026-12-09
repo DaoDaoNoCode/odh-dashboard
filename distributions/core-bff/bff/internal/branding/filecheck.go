@@ -1,6 +1,6 @@
 package branding
 
-// RHAISTRAT-3163 POC: per-file checks for brand files. core-bff runs them on save and again
+// Per-file checks for brand files. core-bff runs them on save and again
 // on every load of the brand ConfigMap (ParseStored), so a file written past the API is refused too.
 
 import (

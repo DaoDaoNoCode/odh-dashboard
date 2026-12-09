@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC: HTTP handlers for admin branding (Settings > Branding).
+// HTTP handlers for admin branding (Settings > Branding).
 // registerBrandingRoutes wires the paths; BrandingSettingsStore reads and writes the brand ConfigMap.
 //
 // BFF errors use stable copy that identifies fields only. User-supplied names, filenames, and

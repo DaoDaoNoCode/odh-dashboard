@@ -34,7 +34,7 @@ func TestRenderDashboardManifests_BrandingIsLiveRead(t *testing.T) {
 					}
 					coreBFFs++
 					assert.Contains(t, container.Args, "--branding-ui=dashboard")
-					assert.NotContains(t, container.Args, "--enable-branding-admin-api", "core-bff no longer knows this flag")
+					assert.NotContains(t, container.Args, "--enable-branding-admin-api", "core-bff has no such flag and does not start with an unknown flag")
 				}
 			}
 			assert.Equal(t, 1, coreBFFs, "one dashboard core-bff container")

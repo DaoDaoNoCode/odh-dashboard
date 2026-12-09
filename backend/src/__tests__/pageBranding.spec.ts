@@ -7,9 +7,9 @@ import { fastify, FastifyBaseLogger, FastifyInstance } from 'fastify';
 import { brandPage, sidecarAddress } from '../utils/pageBranding';
 
 /**
- * Spike validating RHAISTRAT-3163. The Node layer forwards rendered HTML to the core-bff sidecar and
- * uploads branding assets through that channel too. When branding is absent, or the sidecar cannot be
- * reached or responds too slowly, callers should get the same payload Node produced prior to this integration.
+ * The Node layer forwards rendered HTML to the core-bff sidecar and sends brand file requests to it
+ * too. When there is no brand, or the sidecar cannot be reached or answers too slowly, callers get
+ * the same page Node produced.
  */
 
 type Behaviour = 'noBrand' | 'branded' | 'error' | 'slow' | 'slowAssets';

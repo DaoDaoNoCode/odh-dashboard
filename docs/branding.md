@@ -1,7 +1,4 @@
-# Branding (proof of concept)
-
-> RHAISTRAT-3163 proof of concept. Where branding data is stored and which roles may edit it
-> could still shift; this pull request compares approaches.
+# Branding
 
 Dashboard admins can define one brand used by both the dashboard and the MaaS portal:
 product name, About copy, light and dark logos along with the tab icon, and, where needed, a separate
@@ -21,7 +18,7 @@ every request gets the one brand, so a later version can choose per caller witho
 
 The ConfigMap lives in the applications namespace (`opendatahub` or `redhat-ods-applications`).
 
-The dashboard operator creates the ConfigMap empty when it is missing, and again right away when it
+On OpenShift, the dashboard operator creates the ConfigMap empty when it is missing, and again right away when it
 is deleted; it never changes the ConfigMap's data. An empty ConfigMap means the default look. The
 ConfigMap can be maintained in one of two ways:
 
@@ -51,8 +48,8 @@ may not contain a `<use>` or reference another `<pattern>`, `<mask>` or `<clipPa
 or stroke it inherits. A refusal under one of these rules says which rule on the file's field. Files
 with a `<use>` inside a `<clipPath>`, as some Illustrator exports have, need to be exported again with
 clip paths expanded. Validation also fails on unknown keys
-or multiple files competing for the same slot. SVGs with XMP or other embedded
-metadata are not accepted; re-export the logo as plain SVG.
+or multiple files competing for the same slot. Editor metadata (`<metadata>` with RDF, Inkscape,
+Sodipodi, Illustrator and similar namespaces) is accepted, but an XMP packet (`<?xpacket?>`) is not; re-export such a logo as plain SVG.
 
 core-bff checks every stored brand with these rules when it reads it, whichever way it was written,
 and checks a save from the Branding page with the same code, after merging the new files with the
@@ -104,13 +101,13 @@ admin gate). On that page:
   and the MaaS portal, where installed, switch within about 5 seconds, and every page shows it after
   a reload, including pages already open; the message offers **Reload page**;
 - "Last saved on this page on" gives the time of the last save or reset from this page; changes
-  made with `oc` do not update it;
+  made with `oc` do not update it, and an `oc replace` like the one above removes it;
 - the status is what the core-bff that answered knows about itself: **This dashboard serves the
   stored brand.** (other dashboard pods and the MaaS portal, where installed, load it within about
   5 seconds), **This dashboard has not loaded the stored brand yet.** while it catches up, or **The
   stored brand is not valid.** with the reason. With nothing stored, no status is shown. The page
-  reads the status when it opens and after a save; while it says "not loaded yet", or the page
-  could not reach core-bff, **Check again** reads it once more. After a save, the status says that
+  reads the status when it opens and after a save; while it says "not loaded yet", or a later
+  read of the status failed, **Check again** reads it once more. After a save, the status says that
   every page shows the new brand after a reload, including pages already open, and offers **Reload
   page**; nothing reloads by itself;
 - when the stored data holds only keys core-bff does not know, the fields are empty, the status
@@ -128,16 +125,16 @@ on the dashboard Deployment), not on the MaaS portal (`--branding-ui=portal`).
    service account about every 5 seconds and reads the whole ConfigMap only when its
    `resourceVersion` changed. `--branding-ui=dashboard` or `--branding-ui=portal` chooses the fields
    it serves.
-1. It validates what it read. An invalid brand or a failed read keeps the last good brand; the
-   reason is logged and shown on the Branding page.
+1. It validates what it read. An invalid brand or a failed read keeps the last good brand. Why a
+   brand is not valid is logged and shown on the Branding page; a failed read is only logged.
 1. A valid brand replaces the served brand in one step. Each index.html request is rendered with
-   the brand served at that moment: title, favicon, and a JSON payload with names, logos and About
-   text. Files are served at
+   the brand served at that moment: title, favicon, and a JSON payload with the UI's name, logos and
+   About text. Files are served at
    `/branding/<file>?v=<content hash>`, cached as immutable only when the hash matches
    (otherwise `no-store`), with `nosniff` and a sandboxed Content-Security-Policy.
 1. The pod that handled a save serves the new brand at once, or within one poll (about 5 seconds)
-   when another admin saved at the same time or its read after the save failed; other pods within
-   about 5 seconds.
+   when another admin saved at the same time, its read after the save failed, or a poll that read
+   before the save finished after it; other pods within about 5 seconds.
 1. A page shows the brand rendered into it: masthead logo, tab title and icon, About name and text.
    Pages that are already open, in the dashboard and the MaaS portal, keep that brand until a
    reload; nothing polls for a new one.
@@ -150,11 +147,11 @@ on the dashboard Deployment), not on the MaaS portal (`--branding-ui=portal`).
 
 Signed-in users can read the brand a core-bff serves them at `GET /core-bff/api/v1/branding/config`:
 names, About text, file URLs with `?v=`, and the state of its last load. The request takes no
-parameter. No page in this proof of concept calls it: the pages use the brand rendered
+parameter. No page calls it: the pages use the brand rendered
 into index.html, so the logo does not change after the page has loaded.
 
 The MaaS portal's service account has a Role with `get` on `dashboard-brand-default` by name and
-nothing else; no core-bff lists or watches ConfigMaps.
+nothing else; the brand code in core-bff neither lists nor watches ConfigMaps.
 
 ## Demo outline
 
@@ -185,7 +182,7 @@ no longer names the product where the context is clear:
 - Storage classes empty state: "At least one storage class is required." (was "At least one
   OpenShift storage class is required to use OpenShift AI.").
 - LAB-tuning help (taxonomy, teacher and judge models): "in OpenShift AI" and "for OpenShift AI"
-  are left out; "Red Hat OpenShift AI" comes from the build's product name, which is the same text
+  are left out, and "the OpenShift AI model catalog" reads "the model catalog"; "Red Hat OpenShift AI" comes from the build's product name, which is the same text
   on Red Hat OpenShift AI and "Open Data Hub" on Open Data Hub.
 - Home page user groups text: the product name comes from the build's product name (same rule).
 - LAB-tuning registry alert: "Model registry is a technology preview." (was "<product>'s model
@@ -206,23 +203,23 @@ without a brand.
 - xKS: the settings routes are not registered, so a brand cannot be set from the page there.
 - When the dashboard is Removed and only the MaaS portal runs, no settings UI exists; configure branding
   from the command line instead.
-- Brands other than `default`, and choosing a brand per request or per organization.
+- Choosing a brand per request or per organization.
 
 ## Known limits
 
 - The SVG checks bound a file's structure and size, not the time a browser needs to draw it. Brand
-  files can only be uploaded by dashboard admins. A product version needs another answer, for example
+  files can only be written by accounts allowed to update the brand ConfigMap. A product version needs another answer, for example
   turning SVGs into images on upload.
 - The Branding page shows the dashboard's own load of the brand. Whether the MaaS portal loaded it is
   visible only in the portal's logs.
-- When the dashboard's core-bff cannot read the ConfigMap, the page says it has not loaded the stored
-  brand yet; the read error is visible only in the core-bff logs.
+- When the dashboard's core-bff cannot read the ConfigMap, the page says it cannot load the
+  branding settings, or that this dashboard has not loaded the stored brand yet; the read error is
+  visible only in the core-bff logs.
 - Saves from the page need the admin's account to be allowed to update the brand ConfigMap; without
   that grant every save is refused with the message above.
 - A pod that starts while the stored brand is not valid serves the default look, while pods that
   were already running keep the last good brand, so replicas can differ until the brand is fixed.
 - The ConfigMap has no owner reference, so it stays behind when the dashboard is uninstalled.
-- Brands stored in the ConfigMaps of earlier builds of this proof of concept are not moved over.
 - Open tabs, in the dashboard and the MaaS portal, keep the brand they loaded with until a reload.
 - With more than one replica, a reload in the first seconds after a save or reset can land on a
   pod that has not loaded it yet and show the old brand; a reload about 5 seconds after the save

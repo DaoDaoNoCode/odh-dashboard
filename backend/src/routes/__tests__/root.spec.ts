@@ -97,7 +97,7 @@ describe('SPA shell CSP nonce', () => {
     expect(nonceOf(first.headers)).not.toBe(nonceOf(second.headers));
   });
 
-  it('applies the brand first and the nonce afterwards (RHAISTRAT-3163 POC)', async () => {
+  it('applies the brand first and the nonce afterwards', async () => {
     const brandPage = jest.fn(async (page: string) =>
       page.replace('<head>', '<head><title>Acme AI Cloud</title>'),
     );

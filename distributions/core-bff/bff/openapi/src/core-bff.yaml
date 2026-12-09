@@ -937,13 +937,13 @@ paths:
           $ref: '#/components/responses/K8sTimeout'
 
   # =============================================================================
-  # BRANDING ROUTES (RHAISTRAT-3163 POC)
+  # BRANDING ROUTES
   # =============================================================================
 
   /api/v1/branding/config:
     summary: Active brand for this UI instance
     description: >-
-      RHAISTRAT-3163 proof of concept. The request names no brand; core-bff decides which brand
+      The request names no brand; core-bff decides which brand
       to serve. The route exists only when core-bff runs with --branding-ui (dashboard or
       portal), which also picks the fields returned; otherwise it answers 404. Any
       authenticated user may call it.
@@ -978,7 +978,7 @@ paths:
   /api/v1/branding/settings:
     summary: Branding configuration (admin)
     description: >-
-      RHAISTRAT-3163 proof of concept. GET/PUT/DELETE the brand a dashboard admin configures
+      GET/PUT/DELETE the brand a dashboard admin configures
       under Settings > Branding; the request names no brand. GET uses core-bff's service
       account. PUT and DELETE use the caller's token, never the service account: if Kubernetes
       denies the caller, the response is 403 with the message "your account is not allowed to
@@ -1097,7 +1097,7 @@ paths:
   /api/v1/branding/settings/files/{slot}:
     summary: Single persisted brand asset (admin)
     description: >-
-      RHAISTRAT-3163 proof of concept. Streams the file for one slot so the Branding UI can
+      Streams the file for one slot so the Branding UI can
       preview it. Same gates as /api/v1/branding/settings for availability and admin
       access.
     get:
@@ -2709,7 +2709,7 @@ components:
           success: true
           message: 'Connection to bucket my-bucket successful'
 
-    # RHAISTRAT-3163 POC: branding settings
+    # Branding settings
     BrandingSlot:
       type: string
       description: A branding file slot; it is also the multipart form name of its file part.
@@ -3396,7 +3396,7 @@ components:
             reason: AlreadyExists
             message: the resource already exists
 
-    # RHAISTRAT-3163 POC: branding settings responses
+    # Branding settings responses
     BrandingSettingsResponse:
       description: The stored brand and whether this core-bff serves it.
       headers:

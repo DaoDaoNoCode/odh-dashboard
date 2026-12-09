@@ -1,6 +1,6 @@
 package repositories
 
-// RHAISTRAT-3163 POC: branding an administrator configures via Settings > Branding. One ConfigMap,
+// Branding an administrator configures via Settings > Branding. One ConfigMap,
 // dashboard-brand-default, lives in the applications namespace. The dashboard operator provisions it empty and does not mutate its data.
 // core-bff loads it via its service account and persists changes only when using the caller's token.
 

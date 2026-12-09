@@ -1,6 +1,6 @@
 package api
 
-// RHAISTRAT-3163 POC: loader reads stay outside the lock and bounded, and read failures are
+// Loader reads stay outside the lock and bounded, and read failures are
 // logged once per run.
 
 import (

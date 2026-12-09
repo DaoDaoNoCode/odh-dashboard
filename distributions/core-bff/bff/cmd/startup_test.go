@@ -758,8 +758,8 @@ func TestParseStartupConfig_DevModeClientPortIsStrict(t *testing.T) {
 	assert.Equal(t, 8080, sc.Env.DevModeClientPort)
 }
 
-// RHAISTRAT-3163 POC: the UI whose brand core-bff serves, and the namespace of the brand
-// ConfigMaps, come from a flag or the environment.
+// The UI whose brand core-bff serves comes from the --branding-ui flag or BRANDING_UI; the flag
+// wins, and the default is no branding.
 func TestParseStartupConfig_Branding(t *testing.T) {
 	isolateEnv(t)
 	sc, err := parse(t)

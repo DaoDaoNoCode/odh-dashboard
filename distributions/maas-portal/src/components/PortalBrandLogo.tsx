@@ -9,7 +9,7 @@ import {
 } from '@odh-dashboard/ui-core/utilities/branding';
 
 /**
- * Portal masthead logo (RHAISTRAT-3163 POC), registered through `app.masthead/brand` in
+ * Portal masthead logo, registered through `app.masthead/brand` in
  * ../extensions.ts.
  *
  * It shows the brand stamped into the page; a changed brand shows after a reload. Without a brand
