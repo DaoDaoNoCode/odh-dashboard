@@ -5,7 +5,7 @@ import type { ModuleFederationConfig } from '@odh-dashboard/app-config';
 import { KubeFastifyInstance } from '../types';
 import { getTrustedCAs } from './caBundles';
 import { DEV_MODE } from './constants';
-import { getServiceUpstream, registerProxy } from './proxy';
+import { getServiceUpstream, ProxyUndiciOptions, registerProxy } from './proxy';
 
 /**
  * RHAISTRAT-3163 POC. The Node backend does not stamp pages itself—it hands rendered HTML to the
@@ -53,6 +53,22 @@ export const sidecarAddress = (target: SidecarTarget): SidecarAddress => {
     upstream: `${scheme}://${POD_LOCAL_HOST}:${port}`,
     servername: `${name}.${namespace}.svc.cluster.local`,
   };
+};
+
+/**
+ * RHAISTRAT-3163 POC: for `/core-bff/api`, proxy via loopback to this Pod's core-bff rather than
+ * the cluster Service. With two dashboard replicas, Service routing often hits the peer Pod, which
+ * NetworkPolicy blocks—roughly half of attempts then hung until timeout. Other paths get no override.
+ */
+export const podLocalProxyOptions = (
+  path: string,
+  target: SidecarTarget,
+): { upstream: string; undici: ProxyUndiciOptions } | undefined => {
+  if (path !== CORE_BFF_API_PATH) {
+    return undefined;
+  }
+  const sidecar = sidecarAddress(target);
+  return { upstream: sidecar.upstream, undici: { connect: { servername: sidecar.servername } } };
 };
 
 /** Posts HTML to core-bff; on success returns branded markup, otherwise the unmodified input page. */

@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { KubeFastifyInstance } from '../../types';
 import { registerProxy } from '../../utils/proxy';
 import moduleFederation from '../module-federation';
+import { getModuleFederationConfigs } from '@odh-dashboard/app-config';
 
 jest.mock('../../utils/proxy', () => ({
   ...jest.requireActual('../../utils/proxy'),
@@ -122,5 +123,44 @@ describe('module federation proxy error handling', () => {
     expect(reply.send).toHaveBeenCalledWith(
       expect.objectContaining({ error: 'Service Unavailable', statusCode: 503 }),
     );
+  });
+});
+
+// RHAISTRAT-3163 POC: when the dashboard scales past one replica, /core-bff/api should use this Pod's local core-bff.
+describe('core-bff proxy target', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('sends /core-bff/api to the pod-local core-bff over loopback and keeps other proxies on the Service', async () => {
+    jest.mocked(getModuleFederationConfigs).mockReturnValueOnce([
+      {
+        name: 'coreBff',
+        proxyService: [
+          {
+            path: '/core-bff/api',
+            pathRewrite: '/api',
+            tls: true,
+            authorize: true,
+            service: { name: 'odh-dashboard', namespace: 'opendatahub', port: 8943 },
+          },
+          {
+            path: '/other/api',
+            tls: true,
+            service: { name: 'other', namespace: 'opendatahub', port: 8443 },
+          },
+        ],
+      },
+    ] as unknown as ReturnType<typeof getModuleFederationConfigs>);
+    await moduleFederation(createFastify());
+
+    const configFor = (prefix: string) =>
+      (registerProxy as jest.Mock).mock.calls.find(([, config]) => config.prefix === prefix)?.[1];
+    expect(configFor('/core-bff/api')).toMatchObject({
+      upstream: 'https://127.0.0.1:8943',
+      undici: { connect: { servername: 'odh-dashboard.opendatahub.svc.cluster.local' } },
+    });
+    expect(configFor('/other/api')).toBeDefined();
+    expect(configFor('/other/api').upstream).toBeUndefined();
   });
 });
