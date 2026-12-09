@@ -1,0 +1,171 @@
+import { appChrome } from './appChrome';
+
+class BrandingSettings {
+  visit(wait = true) {
+    cy.visitWithLogin('/settings/branding');
+    if (wait) {
+      this.wait();
+    }
+  }
+
+  private wait() {
+    cy.findByTestId('app-page-title').should('have.text', 'Branding');
+    cy.testA11y();
+  }
+
+  navigate() {
+    this.findNavItem().click();
+    this.wait();
+  }
+
+  findNavItem() {
+    return appChrome.findNavItem({ name: 'Branding', rootSection: 'Settings' });
+  }
+
+  findProductNameInput() {
+    return cy.findByTestId('branding-productName');
+  }
+
+  findPortalNameInput() {
+    return cy.findByTestId('branding-portalName');
+  }
+
+  findAboutTextInput() {
+    return cy.findByTestId('branding-aboutText');
+  }
+
+  findAboutTextHelper() {
+    return cy.findByTestId('branding-aboutText-helper');
+  }
+
+  findFileField(slot: string) {
+    return cy.findByTestId(`branding-file-${slot}`);
+  }
+
+  uploadFile(slot: string, fileName: string, contents: string) {
+    this.findFileField(slot)
+      .find('input[type="file"]')
+      .selectFile(
+        { contents: Cypress.Buffer.from(contents), fileName },
+        { force: true, action: 'drag-drop' },
+      );
+  }
+
+  findFileNameInput(slot: string) {
+    return this.findFileField(slot).find(`#branding-${slot}-filename`);
+  }
+
+  findFileFieldLabel(slot: string) {
+    return this.findFileField(slot).find(`label[for="branding-${slot}-filename"]`);
+  }
+
+  findRemoveFileButton(slot: string) {
+    return this.findFileField(slot).findByRole('button', { name: /^Remove / });
+  }
+
+  findUploadFileButton(slot: string) {
+    return this.findFileField(slot).findByRole('button', { name: /^Upload / });
+  }
+
+  findCurrentImage(slot: string) {
+    return cy.findByTestId(`branding-current-${slot}`);
+  }
+
+  findImageBacking(slot: string) {
+    return cy.findByTestId(`branding-current-backing-${slot}`);
+  }
+
+  findFallbackImage(slot: string) {
+    return cy.findByTestId(`branding-fallback-${slot}`);
+  }
+
+  findFallbackNote(slot: string) {
+    return cy.findByTestId(`branding-fallback-note-${slot}`);
+  }
+
+  findFieldHelper(field: string) {
+    return cy.findByTestId(`branding-helper-${field}`);
+  }
+
+  findResetNotice() {
+    return cy.findByTestId('branding-reset-notice');
+  }
+
+  findSaveHint() {
+    return cy.findByTestId('branding-save-hint');
+  }
+
+  findFieldError(field: string) {
+    return cy.findByTestId(`branding-error-${field}`);
+  }
+
+  findSaveButton() {
+    return cy.findByTestId('branding-save');
+  }
+
+  findCancelButton() {
+    return cy.findByTestId('branding-cancel');
+  }
+
+  findResetButton() {
+    return cy.findByTestId('branding-reset');
+  }
+
+  findResetModal() {
+    return cy.findByTestId('branding-reset-modal');
+  }
+
+  findResetConfirmButton() {
+    return cy.findByTestId('branding-reset-confirm');
+  }
+
+  findLoadingStatus() {
+    return cy.findByTestId('branding-status-loading');
+  }
+
+  findLiveStatus() {
+    return cy.findByTestId('branding-status-live');
+  }
+
+  findReloadPageButton() {
+    return cy.findByTestId('branding-reload-page');
+  }
+
+  findResetReloadPageButton() {
+    return cy.findByTestId('branding-reset-reload-page');
+  }
+
+  findInvalidStatus() {
+    return cy.findByTestId('branding-status-invalid');
+  }
+
+  findCheckAgainButton() {
+    return cy.findByTestId('branding-check-retry');
+  }
+
+  findChangedInfo() {
+    return cy.findByTestId('branding-changed');
+  }
+
+  findSaveError() {
+    return cy.findByTestId('branding-save-error');
+  }
+
+  findReloadButton() {
+    return cy.findByTestId('branding-reload');
+  }
+
+  findNotAvailable() {
+    return cy.findByTestId('branding-not-available');
+  }
+
+  findChangedElsewhereAlert() {
+    return cy.findByTestId('branding-changed-elsewhere');
+  }
+
+  findChangedElsewhereReloadButton() {
+    return cy.findByTestId('branding-changed-elsewhere-reload');
+  }
+}
+
+export const brandingSettings = new BrandingSettings();
