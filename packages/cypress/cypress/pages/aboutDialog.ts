@@ -24,7 +24,11 @@ export class AboutDialog {
     return cy.get(`img[alt*="${altText}"]`);
   }
 
-  findProductName(): Chainable<JQuery<HTMLElement>> {
+  findAttribution(): Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('about-attribution');
+  }
+
+  findProductVersionLabel(): Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('about-product-name');
   }
 
@@ -46,6 +50,14 @@ export class AboutDialog {
 
   findTable(): Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('component-releases-table');
+  }
+
+  findComponentsHeading(): Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('odh-about-dialog').findByRole('heading', { name: 'Components' });
+  }
+
+  findTableColumnHeader(name: string): Chainable<JQuery<HTMLElement>> {
+    return this.findTable().findByRole('columnheader', { name });
   }
 
   getComponentReleasesRow(name: string): TableRow {

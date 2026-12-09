@@ -10,7 +10,8 @@ import {
   PageToggleButton,
 } from '@patternfly/react-core';
 import { Link } from 'react-router-dom';
-import { ODH_LOGO, ODH_LOGO_DARK, ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { getDisplayProductName } from '@odh-dashboard/ui-core/utilities/branding';
+import { getDashboardLogoSrc } from '#~/utilities/brandLogo';
 import { useUser } from '#~/redux/selectors';
 
 import { FeatureFlagLauncherProps } from '#~/app/featureFlags/FeatureFlagLauncher';
@@ -47,10 +48,9 @@ const Header: React.FC<Props> = (props) => {
           <MastheadLogo component={MastheadBranchComponent}>
             <Brand
               className="odh-dashboard__brand"
-              src={`${window.location.origin}/images/${
-                theme !== 'dark' ? ODH_LOGO : ODH_LOGO_DARK
-              }`}
-              alt={`${ODH_PRODUCT_NAME}`}
+              data-testid="masthead-brand-logo"
+              src={getDashboardLogoSrc(theme)}
+              alt={getDisplayProductName()}
             />
           </MastheadLogo>
         </MastheadBrand>

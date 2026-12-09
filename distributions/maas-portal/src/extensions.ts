@@ -1,6 +1,7 @@
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import type {
   RouteExtension,
+  MastheadBrandExtension,
   MastheadToolbarItemExtension,
   SuppressExtension,
   PatchExtension,
@@ -21,6 +22,16 @@ const extensions: Extension[] = [
       component: () => import('./observability/ObservabilityDashboard'),
     },
   } satisfies RouteExtension,
+
+  // Masthead brand (RHAISTRAT-3163 POC). Always registered: PortalBrandLogo shows the logo of the
+  // brand rendered into the page when there is one and the shell's own logo otherwise.
+  {
+    type: 'app.masthead/brand',
+    properties: {
+      logoComponent: () => import('./components/PortalBrandLogo'),
+      logoAlt: 'MaaS Portal',
+    },
+  } satisfies MastheadBrandExtension,
 
   // User dropdown (trailing = after theme toggle)
   {
