@@ -1,6 +1,13 @@
 import { CSP_NONCE_PLACEHOLDER } from '@odh-dashboard/app-config/security-policy';
 import root from '../root';
 import { CSP_HEADER_REPORT_ONLY, CSP_MODE_ENV_VAR } from '../../utils/securityHeaders';
+import { setupPageBranding } from '../../utils/pageBranding';
+
+jest.mock('../../utils/pageBranding', () => ({
+  setupPageBranding: jest.fn(),
+}));
+
+const mockSetupPageBranding = jest.mocked(setupPageBranding);
 
 type Handler = (request: unknown, reply: unknown) => Promise<unknown>;
 
@@ -88,5 +95,23 @@ describe('SPA shell CSP nonce', () => {
 
     expect(nonceOf(first.headers)).toBeTruthy();
     expect(nonceOf(first.headers)).not.toBe(nonceOf(second.headers));
+  });
+
+  it('applies the brand first and the nonce afterwards (RHAISTRAT-3163 POC)', async () => {
+    const brandPage = jest.fn(async (page: string) =>
+      page.replace('<head>', '<head><title>Acme AI Cloud</title>'),
+    );
+    mockSetupPageBranding.mockResolvedValueOnce(brandPage);
+    const handler = await registerRoute();
+    const { reply, headers, body } = buildReply();
+
+    await handler({}, reply);
+
+    const nonce = /'nonce-([^']+)'/.exec(headers[CSP_HEADER_REPORT_ONLY.toLowerCase()])?.[1];
+    expect(brandPage).toHaveBeenCalledWith(expect.stringContaining(CSP_NONCE_PLACEHOLDER));
+    expect(nonce).toBeTruthy();
+    expect(body()).toContain('<title>Acme AI Cloud</title>');
+    expect(body()).toContain(`nonce="${nonce}"`);
+    expect(body()).not.toContain(CSP_NONCE_PLACEHOLDER);
   });
 });
