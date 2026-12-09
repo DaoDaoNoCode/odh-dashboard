@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -62,10 +64,11 @@ func saView(t *testing.T, cluster *fake.Clientset) *fake.Clientset {
 	return sa
 }
 
-// newTestBrandingStore wires reads through the SA client.
+// newTestBrandingStore wires reads through the SA client and writes through the caller client.
 func newTestBrandingStore(t *testing.T, cluster *fake.Clientset) *ConfigMapBrandingSettingsStore {
 	t.Helper()
-	s := newBrandingSettingsStore(saView(t, cluster), brandingTestNS)
+	s := newBrandingSettingsStore(saView(t, cluster), callerOf(cluster), brandingTestNS)
+	s.now = func() time.Time { return time.Date(2026, 12, 4, 11, 30, 0, 0, time.FixedZone("CET", 3600)) }
 	// Simple fakes lack a REST transport, so version lookup uses Get instead of metadata-only fetch.
 	// The lighter metadata path is validated with envtest in the api package.
 	s.versionOf = func(ctx context.Context, cs kubernetes.Interface, ns, name string) (string, error) {
@@ -81,6 +84,10 @@ func newTestBrandingStore(t *testing.T, cluster *fake.Clientset) *ConfigMapBrand
 	return s
 }
 
+func callerOf(cs kubernetes.Interface) CallerClientsFunc {
+	return func(context.Context) (kubernetes.Interface, dynamic.Interface, error) { return cs, nil, nil }
+}
+
 func brandConfigMap(rv string, annotations map[string]string, binary map[string][]byte) *corev1.ConfigMap {
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -91,6 +98,29 @@ func brandConfigMap(rv string, annotations map[string]string, binary map[string]
 		Data:       map[string]string{branding.KeyProductName: "Old Name", "unknown": "dropped"},
 		BinaryData: binary,
 	}
+}
+
+func emptyBrandConfigMap(rv string) *corev1.ConfigMap {
+	cm := brandConfigMap(rv, nil, nil)
+	cm.Data = nil
+	return cm
+}
+
+func configMapWrites(cs *fake.Clientset) []k8stesting.Action {
+	var out []k8stesting.Action
+	for _, a := range cs.Actions() {
+		if a.GetResource().Resource == "configmaps" && a.GetVerb() != "get" && a.GetVerb() != "list" && a.GetVerb() != "watch" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func storedBrand(t *testing.T, cs kubernetes.Interface) *corev1.ConfigMap {
+	t.Helper()
+	cm, err := cs.CoreV1().ConfigMaps(brandingTestNS).Get(context.Background(), brandCM, metav1.GetOptions{})
+	require.NoError(t, err)
+	return cm
 }
 
 func TestBrandingStore_Absent(t *testing.T) {
@@ -132,6 +162,150 @@ func TestBrandingStore_GetAndVersion(t *testing.T) {
 	assert.Equal(t, "7", stored.ResourceVersion)
 }
 
+func TestBrandingStore_SaveNeedsTheOperatorsConfigMap(t *testing.T) {
+	cs := newVersionedClientset()
+	store := newTestBrandingStore(t, cs)
+	_, err := store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "")
+	assert.ErrorIs(t, err, ErrBrandingNotSetUp)
+	_, err = store.Reset(context.Background(), "7")
+	assert.ErrorIs(t, err, ErrBrandingNotSetUp)
+	assert.Empty(t, configMapWrites(cs), "core-bff never creates the brand ConfigMap")
+}
+
+func TestBrandingStore_SaveWithMatchingVersion(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", map[string]string{"keep": "me"}, map[string][]byte{"logo-light.svg": []byte("old")}))
+	store := newTestBrandingStore(t, cs)
+
+	saved, err := store.Save(context.Background(), BrandingContent{
+		ProductName: "Acme",
+		PortalName:  "Acme Portal",
+		AboutText:   "About Acme",
+		Files:       map[string][]byte{"logo-light.png": []byte("png")},
+	}, "7")
+	require.NoError(t, err)
+	assert.NotEqual(t, "7", saved.ResourceVersion)
+	assert.Equal(t, "Acme", saved.Data[branding.KeyProductName], "the result is the written ConfigMap")
+
+	cm := storedBrand(t, cs)
+	assert.Equal(t, map[string]string{
+		branding.KeyProductName: "Acme", branding.KeyPortalName: "Acme Portal", branding.KeyAboutText: "About Acme",
+	}, cm.Data, "only brand keys remain")
+	assert.Equal(t, map[string][]byte{"logo-light.png": []byte("png")}, cm.BinaryData,
+		"the stored file set is the saved one: the old logo-light.svg key is gone")
+	assert.Equal(t, "me", cm.Annotations["keep"], "other annotations are kept")
+	assert.Equal(t, "2026-12-04T10:30:00Z", cm.Annotations[BrandingChangedAtAnnotation], "RFC 3339 in UTC")
+	assert.Equal(t, "kept", cm.Labels["example.com/team"], "the operator's marker label is kept")
+
+	writes := configMapWrites(cs)
+	require.Len(t, writes, 1, "one ConfigMap write per save")
+	update := writes[0].(k8stesting.UpdateActionImpl)
+	assert.Equal(t, "odh-dashboard", update.UpdateOptions.FieldManager)
+}
+
+func TestBrandingStore_SaveOmitsEmptyOptionalText(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	_, err := newTestBrandingStore(t, cs).Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{branding.KeyProductName: "Acme"}, storedBrand(t, cs).Data)
+}
+
+func TestBrandingStore_UpdateSendsTheReadVersion(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	var sent string
+	cs.PrependReactor("update", "configmaps", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		sent = a.(k8stesting.UpdateAction).GetObject().(*corev1.ConfigMap).ResourceVersion
+		return false, nil, nil
+	})
+	_, err := newTestBrandingStore(t, cs).Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	require.NoError(t, err)
+	assert.Equal(t, "7", sent, "the API server checks the update against the version the client read")
+}
+
+func TestBrandingStore_StaleVersionIsConflict(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	store := newTestBrandingStore(t, cs)
+
+	_, err := store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "6")
+	assert.ErrorIs(t, err, ErrBrandingStale)
+	_, err = store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "")
+	assert.ErrorIs(t, err, ErrBrandingIfMatchRequired)
+	_, err = store.Reset(context.Background(), "6")
+	assert.ErrorIs(t, err, ErrBrandingStale)
+	assert.Empty(t, configMapWrites(cs), "nothing is written on a refused change")
+
+	// If the resource changes between read and write, the apiserver returns conflict on update.
+	cs.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, k8serrors.NewConflict(corev1.Resource("configmaps"), brandCM, errors.New("changed"))
+	})
+	_, err = store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	assert.ErrorIs(t, err, ErrBrandingStale)
+}
+
+func TestBrandingStore_ForbiddenWriteNamesTheCaller(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", nil, nil))
+	cs.PrependReactor("update", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, k8serrors.NewForbidden(corev1.Resource("configmaps"), brandCM, errors.New("RBAC"))
+	})
+	store := newTestBrandingStore(t, cs)
+	_, err := store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	assert.ErrorIs(t, err, ErrBrandingWriteForbidden)
+	assert.True(t, k8serrors.IsForbidden(err), "the Kubernetes error stays inspectable")
+	_, err = store.Reset(context.Background(), "7")
+	assert.ErrorIs(t, err, ErrBrandingWriteForbidden)
+}
+
+// Writes never use the service-account client; missing caller credentials produce an error.
+func TestBrandingStore_WritesNeedTheCallersClients(t *testing.T) {
+	cluster := newVersionedClientset(brandConfigMap("7", nil, nil))
+	callerErr := errors.New("no caller token")
+	store := newTestBrandingStore(t, cluster)
+	store.caller = func(context.Context) (kubernetes.Interface, dynamic.Interface, error) { return nil, nil, callerErr }
+
+	_, err := store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	assert.ErrorIs(t, err, ErrCallerClientsUnavailable)
+	assert.ErrorIs(t, err, callerErr)
+	_, err = store.Reset(context.Background(), "7")
+	assert.ErrorIs(t, err, ErrCallerClientsUnavailable)
+
+	store.caller = nil
+	_, err = store.Save(context.Background(), BrandingContent{ProductName: "Acme"}, "7")
+	assert.ErrorIs(t, err, ErrCallerClientsUnavailable)
+	assert.Empty(t, configMapWrites(cluster))
+	assert.Equal(t, "Old Name", storedBrand(t, cluster).Data[branding.KeyProductName])
+}
+
+func TestBrandingStore_ResetEmptiesButKeepsTheConfigMap(t *testing.T) {
+	cs := newVersionedClientset(brandConfigMap("7", map[string]string{"keep": "me"}, map[string][]byte{"logo-light.svg": []byte("<svg/>")}))
+	store := newTestBrandingStore(t, cs)
+
+	reset, err := store.Reset(context.Background(), "7")
+	require.NoError(t, err)
+	assert.True(t, reset.Empty())
+	assert.NotEqual(t, "7", reset.ResourceVersion)
+
+	cm := storedBrand(t, cs)
+	assert.Empty(t, cm.Data)
+	assert.Empty(t, cm.BinaryData)
+	assert.Equal(t, "kept", cm.Labels["example.com/team"])
+	assert.Equal(t, "me", cm.Annotations["keep"])
+	assert.Equal(t, "2026-12-04T10:30:00Z", cm.Annotations[BrandingChangedAtAnnotation])
+	writes := configMapWrites(cs)
+	require.Len(t, writes, 1)
+	assert.Equal(t, "update", writes[0].GetVerb(), "reset is an update, never a delete")
+
+	again, err := store.Reset(context.Background(), reset.ResourceVersion)
+	require.NoError(t, err)
+	assert.Equal(t, reset.ResourceVersion, again.ResourceVersion)
+	assert.Len(t, configMapWrites(cs), 1, "an empty brand is not written again")
+}
+
+func TestBrandingStore_ResetOfTheOperatorsEmptyConfigMapWritesNothing(t *testing.T) {
+	cs := newVersionedClientset(emptyBrandConfigMap("3"))
+	_, err := newTestBrandingStore(t, cs).Reset(context.Background(), "3")
+	require.NoError(t, err)
+	assert.Empty(t, configMapWrites(cs))
+}
+
 var pngFile = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0}
 
 // fromFileBrand constructs a brand ConfigMap like oc create configmap --from-file:
@@ -164,4 +338,26 @@ func TestBrandingStore_GetPrefersBinaryDataForTheSameKey(t *testing.T) {
 	stored, err := newTestBrandingStore(t, newVersionedClientset(cm)).Get(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []byte("binary"), stored.Files["logo-light.svg"])
+}
+
+func TestBrandingStore_SaveKeepsFilesFromDataInBinaryData(t *testing.T) {
+	cs := newVersionedClientset(fromFileBrand("7"))
+	store := newTestBrandingStore(t, cs)
+	before, err := store.Get(context.Background())
+	require.NoError(t, err)
+
+	content := before.BrandingContent
+	content.AboutText = "About Acme"
+	_, err = store.Save(context.Background(), content, "7")
+	require.NoError(t, err)
+
+	cm := storedBrand(t, cs)
+	assert.Equal(t, map[string]string{branding.KeyProductName: "Acme", branding.KeyAboutText: "About Acme"}, cm.Data)
+	assert.Equal(t, map[string][]byte{
+		"logo-light.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>`),
+		"favicon.png":    pngFile,
+	}, cm.BinaryData, "the SVG moves from data to binaryData with the same bytes")
+	parsed, err := branding.ParseStored(cm.Data, cm.BinaryData)
+	require.NoError(t, err, "core-bff's own load accepts what a save wrote")
+	assert.Len(t, parsed.Files, 2)
 }

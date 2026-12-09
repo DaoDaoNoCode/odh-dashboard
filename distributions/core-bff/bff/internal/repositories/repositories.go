@@ -96,6 +96,6 @@ func NewRepositories(cfg RepositoriesConfig) *Repositories {
 		Prometheus:                 NewPrometheusRepository(cfg.Prometheus),
 		OperatorSubscriptionStatus: NewOperatorSubscriptionStatusRepository(cfg.SADynClient, cfg.OperatorNamespace),
 		GatewayDiscovery:           &GatewayDiscoveryRepository{clients: clients},
-		BrandingSettings:           newBrandingSettingsStore(cfg.SAClientset, cfg.Namespace),
+		BrandingSettings:           newBrandingSettingsStore(cfg.SAClientset, cfg.CallerClients, cfg.Namespace),
 	}
 }

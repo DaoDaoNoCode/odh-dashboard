@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -88,6 +90,32 @@ func TestBrandLoaderHangingReadBlocksNobodyElse(t *testing.T) {
 		t.Fatal("the hanging read was not cut off at readTimeout")
 	}
 	assert.Equal(t, "Acme", l.current().brand.Name, "the failed read keeps the served brand")
+}
+
+// The settings GET reads with the loader when it is behind; a hanging API server makes it slow,
+// not stuck, and shutdown still returns.
+func TestBrandingSettingsGetWithHangingLoaderRead(t *testing.T) {
+	f := newBrandingFixture(t)
+	f.seed(t, settingsCM("7", nil, nil))
+	store := &hangingStore{BrandingSettingsStore: f.app.repositories.BrandingSettings, started: make(chan struct{}, 1)}
+	f.app.brands.store = store
+	f.app.brands.readTimeout = 200 * time.Millisecond
+
+	var rr *httptest.ResponseRecorder
+	within(t, 2*time.Second, "the settings GET", func() {
+		rr = f.do(t, httptest.NewRequest(http.MethodGet, testSettingsURL, nil))
+	})
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Contains(t, rr.Body.String(), `"state":"Loading"`)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	f.app.brandsStop = cancel
+	f.app.brandsDone.Add(1)
+	go func() {
+		defer f.app.brandsDone.Done()
+		f.app.brands.run(ctx)
+	}()
+	within(t, time.Second, "stopBranding", f.app.stopBranding)
 }
 
 // A lasting read failure is logged once, recovery once, and a cancelled read not at all.
